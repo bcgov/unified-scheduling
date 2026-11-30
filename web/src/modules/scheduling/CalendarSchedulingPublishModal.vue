@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { mdiAlert, mdiAlertCircle, mdiChevronDown, mdiChevronUp } from '@mdi/js';
 import { computed, onMounted, reactive, ref } from 'vue';
+import type { input as SchemaInput } from 'zod';
 import type {
-  CalendarRestrictedConflictWarningResponse,
   SchedulePublishConflictResponse,
-  SchedulePublishPreviewResponse,
   SchedulePublishRequest,
   SchedulePublishShiftEventResponse,
 } from '@/api-access/generated/models';
@@ -20,6 +19,25 @@ import UaModal from '@/shared/components/UaModal.vue';
 import { useLocationsStore } from '@/stores/LocationsStore';
 import { formatCalendarDateTimeDate, formatCalendarDateTimeRange, formatCalendarTime } from '@/utils/date';
 
+// Keep the conflict fields returned by the API until the generated contract includes them.
+const { blockers: blockersSchema, warnings: warningsSchema } = PostApiSchedulingPublishPreviewResponse.shape;
+const restrictedWarningSchema = blockersSchema.shape.restrictedWarnings.unwrap().element.extend({
+  authorizedEvent: blockersSchema.shape.conflicts.element.shape.entry,
+});
+const restrictedWarningsSchema = restrictedWarningSchema.array().optional();
+const publishPreviewSchema = PostApiSchedulingPublishPreviewResponse.extend({
+  blockers: blockersSchema.extend({ restrictedWarnings: restrictedWarningsSchema }),
+  warnings: warningsSchema.extend({
+    conflicts: blockersSchema.shape.conflicts.optional(),
+    restrictedWarnings: restrictedWarningsSchema,
+    hasRestrictedConflicts: blockersSchema.shape.hasRestrictedConflicts,
+    hasUnattributedRestrictedConflicts: blockersSchema.shape.hasUnattributedRestrictedConflicts,
+  }),
+});
+
+type PublishPreview = SchemaInput<typeof publishPreviewSchema>;
+type RestrictedWarning = SchemaInput<typeof restrictedWarningSchema>;
+
 const props = defineProps<{
   request: SchedulePublishRequest;
 }>();
@@ -31,7 +49,7 @@ const emit = defineEmits<{
 
 const locationsStore = useLocationsStore();
 const locationName = computed(() => locationsStore.entitiesMap[props.request.locationId]?.name || 'Unknown location');
-const preview = ref<SchedulePublishPreviewResponse>();
+const preview = ref<PublishPreview>();
 const isLoading = ref(false);
 const isPublishing = ref(false);
 const errorMessage = ref('');
@@ -90,7 +108,7 @@ const employeeGroups = computed(() => {
     });
   }
 
-  function addRestrictedFinding(warning: CalendarRestrictedConflictWarningResponse, tone: EmployeeFinding['tone']) {
+  function addRestrictedFinding(warning: RestrictedWarning, tone: EmployeeFinding['tone']) {
     const event = warning.authorizedEvent;
     addFinding(warning.resourceId, {
       key: `restricted:${warning.sourceModule}:${warning.eventId}`,
@@ -241,7 +259,7 @@ async function publishSchedule() {
     await execute();
 
     if (statusCode.value === 409) {
-      const blockingPreview = PostApiSchedulingPublishPreviewResponse.safeParse(data.value);
+      const blockingPreview = publishPreviewSchema.safeParse(data.value);
       if (blockingPreview.success) {
         preview.value = blockingPreview.data;
         previewUpdated.value = true;
