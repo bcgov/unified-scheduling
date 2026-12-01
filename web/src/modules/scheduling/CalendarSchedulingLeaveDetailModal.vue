@@ -91,6 +91,7 @@ const isLoadingUsers = ref(false);
 const isSaving = ref(false);
 const hasEditFormValidationError = ref(false);
 const apiError = ref('');
+const employeeLoadError = ref('');
 const activeTab = ref<LeaveDetailTabId>('details');
 const selectedOpenScope = ref<LeaveOpenScope | null>(getInitialOpenScope(props.event));
 const selectedEntry = ref<(LeaveEntryResponse & AuditFields) | null>(null);
@@ -183,6 +184,7 @@ const employeeOptions = computed(() => {
 watch(
   () => props.event.locationId,
   async (locationId) => {
+    employeeLoadError.value = '';
     if (!locationId) {
       users.value = [];
       return;
@@ -197,7 +199,7 @@ watch(
       users.value = locationUsers;
     } catch (error: unknown) {
       users.value = [];
-      apiError.value = error instanceof Error ? error.message : 'Failed to load employees.';
+      employeeLoadError.value = error instanceof Error ? error.message : 'Failed to load employees.';
     } finally {
       isLoadingUsers.value = false;
     }
@@ -495,8 +497,16 @@ function formatRRuleText(value?: string | null) {
 <template>
   <UaModal :title="modalTitle" width="840" @close="emit('close')">
     <template #alerts>
-      <UaAlert v-if="apiError" type="error" @close="apiError = ''">
-        {{ apiError }}
+      <UaAlert
+        v-if="apiError || employeeLoadError"
+        type="error"
+        @close="
+          apiError = '';
+          employeeLoadError = '';
+        "
+      >
+        <div v-if="apiError">{{ apiError }}</div>
+        <div v-if="employeeLoadError">{{ employeeLoadError }}</div>
       </UaAlert>
     </template>
 
