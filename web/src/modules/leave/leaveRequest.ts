@@ -15,7 +15,6 @@ export type LeaveRequestResult =
 export function buildLeaveRequest(
   form: LeaveFormData,
   options: {
-    locationId: number | null | undefined;
     timeZoneId: string;
     leaveSeriesId?: number | null;
     employeeOptions?: SelectOption[];
@@ -23,6 +22,7 @@ export function buildLeaveRequest(
 ): LeaveRequestResult {
   const userIds = (form.userIds ?? []).filter((id): id is string => typeof id === 'string' && id.length > 0);
   const leaveTypeId = Number(form.leaveType);
+  const locationId = form.locationId;
 
   if (userIds.length === 0) {
     return { error: 'Select at least one employee.' };
@@ -32,8 +32,8 @@ export function buildLeaveRequest(
     return { error: 'Select a leave type.' };
   }
 
-  if (options.locationId == null) {
-    return { error: 'Select a location before adding leave.' };
+  if (locationId == null || !Number.isInteger(locationId) || locationId <= 0) {
+    return { error: 'Select a location.' };
   }
 
   const allDay = form.allDay ?? false;
@@ -66,7 +66,7 @@ export function buildLeaveRequest(
     ...interval,
     timeZoneId: options.timeZoneId,
     allDay,
-    locationId: options.locationId,
+    locationId,
     userIds,
   };
 

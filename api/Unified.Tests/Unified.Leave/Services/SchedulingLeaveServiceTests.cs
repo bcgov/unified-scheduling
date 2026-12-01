@@ -10,6 +10,7 @@ using Unified.Calendar.Options;
 using Unified.Calendar.Services;
 using Unified.Common.Calendar.Conflicts;
 using Unified.Common.Time;
+using Unified.Db.Models;
 using Unified.Db.Models.Calendar;
 using Unified.Db.Models.Leave;
 using Unified.Db.Models.Lookup;
@@ -120,7 +121,10 @@ public sealed class SchedulingLeaveServiceTests : IAsyncLifetime
                 materialization,
                 new LeaveSeriesMaterializationHandler(db),
                 normalizer,
-                _conflicts
+                _conflicts,
+                expander,
+                resolver,
+                timeZoneService
             )
         );
     }
@@ -1150,6 +1154,118 @@ public sealed class SchedulingLeaveServiceTests : IAsyncLifetime
         Assert.Equal(2, result.LeaveEntryIds.Count);
         Assert.Equal(2, await _database.Db.LeaveEntries.CountAsync(TestContext.Current.CancellationToken));
         Assert.Equal(2, await _database.Db.Events.CountAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("America/Vancouver", 0, false)]
+    [InlineData("America/Toronto", -3, false)]
+    [InlineData("America/Toronto", -3, true)]
+    public async Task UpdateLeaveSeriesAsync_WhenLocationChanges_PreservesOccurrenceOverridesAndDeletions(
+        string destinationTimeZone,
+        int utcHourChange,
+        bool utcBounded
+    )
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var db = _database.Db;
+        db.Locations.Add(
+            new Location
+            {
+                Id = 11,
+                AgencyId = "A11",
+                Name = "Edmonton",
+                Timezone = "America/Edmonton",
+            }
+        );
+        var destination = await db.Locations.SingleAsync(location => location.Id == 9, cancellationToken);
+        destination.Timezone = destinationTimeZone;
+        await db.SaveChangesAsync(cancellationToken);
+
+        var start = utcBounded ? Start.AddHours(10) : Start;
+        var end = utcBounded ? Start.AddHours(12) : End;
+        var request = CreateSeriesRequest(
+            recurrenceRule: utcBounded ? "FREQ=DAILY;UNTIL=20260605T235959Z" : "FREQ=DAILY;COUNT=4"
+        ) with
+        {
+            StartAtUtc = start,
+            EndAtUtc = end,
+        };
+        var series = await _service.CreateLeaveSeriesAsync(request, cancellationToken);
+        var entryIds = series.LeaveEntryIds.ToArray();
+        var ownLocation = await _service.UpdateLeaveEntryAsync(
+            entryIds[1],
+            CreateEntryRequest(leaveTypeId: _sick.Id, userIds: [LeaveTestDatabase.UserB], leaveSeriesId: series.Id) with
+            {
+                Notes = "Occurrence notes",
+                LocationId = 11,
+                TimeZoneId = "America/Edmonton",
+                StartAtUtc = start.AddDays(1).AddHours(-1),
+                EndAtUtc = end.AddDays(1).AddHours(-1),
+            },
+            cancellationToken
+        );
+        Assert.NotNull(ownLocation);
+        await _service.UpdateLeaveEntryAsync(
+            entryIds[2],
+            CreateEntryRequest(leaveSeriesId: series.Id) with
+            {
+                StartAtUtc = start.AddDays(2).AddHours(1),
+                EndAtUtc = end.AddDays(2).AddHours(1),
+            },
+            cancellationToken
+        );
+        await _service.DeleteLeaveEntryAsync(entryIds[3], cancellationToken);
+
+        var updated = await _service.UpdateLeaveSeriesAsync(
+            series.Id,
+            request with
+            {
+                LocationId = 9,
+                TimeZoneId = destinationTimeZone,
+                StartAtUtc = start.AddHours(utcHourChange),
+                EndAtUtc = end.AddHours(utcHourChange),
+            },
+            cancellationToken
+        );
+
+        Assert.NotNull(updated);
+        Assert.Equal(9, updated.LocationId);
+        Assert.Equal(destinationTimeZone, updated.TimeZoneId);
+        var updatedIds = updated.LeaveEntryIds.ToArray();
+        Assert.Equal(utcBounded ? 4 : 3, updatedIds.Length);
+        var regular = await _service.GetLeaveEntryByIdAsync(updatedIds[0], cancellationToken);
+        Assert.NotNull(regular);
+        Assert.Equal(9, regular.LocationId);
+        Assert.Equal(destinationTimeZone, regular.TimeZoneId);
+        Assert.Equal(start.AddHours(utcHourChange), regular.StartAtUtc);
+        Assert.Equal(end.AddHours(utcHourChange), regular.EndAtUtc);
+        Assert.False(regular.IsException);
+
+        var overriddenLocation = await _service.GetLeaveEntryByIdAsync(updatedIds[1], cancellationToken);
+        Assert.NotNull(overriddenLocation);
+        Assert.Equal(ownLocation.LocationId, overriddenLocation.LocationId);
+        Assert.Equal(ownLocation.TimeZoneId, overriddenLocation.TimeZoneId);
+        Assert.Equal(ownLocation.StartAtUtc, overriddenLocation.StartAtUtc);
+        Assert.Equal(ownLocation.EndAtUtc, overriddenLocation.EndAtUtc);
+        Assert.Equal(ownLocation.Notes, overriddenLocation.Notes);
+        Assert.Equal(ownLocation.LeaveTypeId, overriddenLocation.LeaveTypeId);
+        Assert.Equal(ownLocation.UserIds.ToArray(), overriddenLocation.UserIds.ToArray());
+
+        var overriddenTime = await _service.GetLeaveEntryByIdAsync(updatedIds[2], cancellationToken);
+        Assert.NotNull(overriddenTime);
+        Assert.Equal(9, overriddenTime.LocationId);
+        Assert.Equal(destinationTimeZone, overriddenTime.TimeZoneId);
+        Assert.Equal(start.AddDays(2).AddHours(1 + utcHourChange), overriddenTime.StartAtUtc);
+        Assert.Equal(end.AddDays(2).AddHours(1 + utcHourChange), overriddenTime.EndAtUtc);
+        Assert.True(overriddenTime.IsException);
+
+        if (utcBounded)
+        {
+            var added = await _service.GetLeaveEntryByIdAsync(updatedIds[3], cancellationToken);
+            Assert.NotNull(added);
+            Assert.Equal(start.AddDays(4).AddHours(utcHourChange), added.StartAtUtc);
+            Assert.Equal(9, added.LocationId);
+        }
     }
 
     [Fact]

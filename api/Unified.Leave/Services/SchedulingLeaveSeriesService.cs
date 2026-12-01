@@ -2,7 +2,9 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Unified.Calendar.Conflicts;
+using Unified.Calendar.Extensions;
 using Unified.Calendar.Services;
+using Unified.Common.Time;
 using Unified.Db;
 using Unified.Db.Models.Calendar;
 using Unified.Db.Models.Leave;
@@ -23,7 +25,10 @@ public sealed class SchedulingLeaveSeriesService(
     IEventSeriesMaterializationService materializer,
     LeaveSeriesMaterializationHandler materializationHandler,
     LeaveRequestNormalizer requestNormalizer,
-    ICalendarConflictService conflictService
+    ICalendarConflictService conflictService,
+    IRecurrenceExpander recurrenceExpander,
+    ICalendarTimeZoneResolver timeZoneResolver,
+    ITimeZoneService timeZoneService
 ) : ISchedulingLeaveSeriesService
 {
     private static readonly RecurrenceValidationOptions RecurrenceOptions = new()
@@ -123,6 +128,17 @@ public sealed class SchedulingLeaveSeriesService(
         var oldLeaveTypeId = entity.LeaveTypeId;
         var oldUserIds = entity.Users.Select(user => user.UserId).Distinct().Order().ToList();
         var recurrenceChanged = calendarEventSeriesService.HasRecurrenceChanged(entity, request);
+        var previousSchedule =
+            recurrenceChanged && eventSeries.LocationId != request.LocationId
+                ? new EventSeries
+                {
+                    AllDay = eventSeries.AllDay,
+                    RecurrenceRule = eventSeries.RecurrenceRule,
+                    StartAtUtc = eventSeries.StartAtUtc,
+                    EndAtUtc = eventSeries.EndAtUtc,
+                    TimeZoneId = eventSeries.TimeZoneId,
+                }
+                : null;
         var newUserIds = request.UserIds.Distinct().ToList();
         var userIdsChanged = HasUserIdsChanged(oldUserIds, newUserIds);
         var removedSeriesUsers = entity.Users.Where(user => !newUserIds.Contains(user.UserId)).ToList();
@@ -150,6 +166,17 @@ public sealed class SchedulingLeaveSeriesService(
                     LeaveSeries = updated,
                     UserIds = newUserIds,
                     ExistingEntries = existingEntries,
+                    RestoreOccurrence = previousSchedule is null
+                        ? null
+                        : CreateOccurrenceRestorer(
+                            previousSchedule,
+                            eventSeries,
+                            existingEntries,
+                            oldValues,
+                            newValues,
+                            oldLeaveTypeId,
+                            oldUserIds
+                        ),
                 },
                 cancellationToken
             );
@@ -188,6 +215,81 @@ public sealed class SchedulingLeaveSeriesService(
         logger.LogInformation("Updated leave series {LeaveSeriesId}.", id);
         return await MapLeaveSeriesResponseAsync(updated, cancellationToken);
     }
+
+    private Func<LeaveEntry, bool>? CreateOccurrenceRestorer(
+        EventSeries previous,
+        EventSeries series,
+        IReadOnlyCollection<LeaveEntry> existingEntries,
+        LeaveEventCopiedValues oldValues,
+        LeaveEventCopiedValues newValues,
+        int oldLeaveTypeId,
+        IReadOnlyCollection<Guid> oldUserIds
+    )
+    {
+        if (series.AllDay != previous.AllDay || series.RecurrenceRule?.Trim() != previous.RecurrenceRule?.Trim())
+            return null;
+
+        var oldZone = timeZoneResolver.Resolve(previous.TimeZoneId);
+        var newZone = timeZoneResolver.Resolve(series.TimeZoneId);
+        if (series.ToLocalTimeRange(timeZoneService, newZone) != previous.ToLocalTimeRange(timeZoneService, oldZone))
+            return null;
+
+        // The UTC instants may change. The original local starts identify the slots that can retain overrides.
+        var previousStarts = recurrenceExpander
+            .ExpandAllBounded(previous, RecurrenceOptions.MaximumOccurrences)
+            .Select(entry => timeZoneService.ToLocalUnspecified(entry.StartAtUtc, oldZone))
+            .ToHashSet();
+        var originals = existingEntries
+            .Where(entry =>
+                entry.Event is { SeriesStartAtUtc: not null } occurrence
+                && occurrence.StatusTypeCode != CalendarEventStatusTypeCodes.Cancelled
+            )
+            .Select(entry =>
+                (
+                    Event: entry.Event!,
+                    entry.LeaveTypeId,
+                    UserIds: entry.Users.Select(user => user.UserId).Order().ToArray()
+                )
+            )
+            .ToLookup(entry => timeZoneService.ToLocalUnspecified(entry.Event.SeriesStartAtUtc!.Value, oldZone));
+
+        return entry =>
+        {
+            var occurrence = entry.Event!;
+            var localStart = timeZoneService.ToLocalUnspecified(occurrence.StartAtUtc, newZone);
+            var original = originals[localStart].FirstOrDefault();
+            if (original.Event is not { } oldEvent)
+                return !previousStarts.Contains(localStart);
+
+            ApplyCopiedFieldUpdatesPreservingOverrides(occurrence, oldValues, newValues, oldEvent);
+            if (original.LeaveTypeId != oldLeaveTypeId)
+                entry.LeaveTypeId = original.LeaveTypeId;
+            if (!original.UserIds.SequenceEqual(oldUserIds))
+                LeaveEventFactory.SyncEntryUsers(entry, original.UserIds);
+
+            occurrence.AllDay = oldEvent.AllDay;
+            occurrence.ExceptionReasonCodes = oldEvent.ExceptionReasonCodes;
+            if (oldEvent.LocationId != oldValues.LocationId || oldEvent.TimeZoneId != previous.TimeZoneId)
+            {
+                occurrence.StartAtUtc = oldEvent.StartAtUtc;
+                occurrence.EndAtUtc = oldEvent.EndAtUtc;
+                occurrence.TimeZoneId = oldEvent.TimeZoneId;
+            }
+            else
+            {
+                if (oldEvent.StartAtUtc != oldEvent.SeriesStartAtUtc)
+                    occurrence.StartAtUtc = MoveToTimeZone(oldEvent.StartAtUtc, oldZone, newZone);
+                if (oldEvent.EndAtUtc != oldEvent.SeriesEndAtUtc)
+                    occurrence.EndAtUtc = oldEvent.EndAtUtc is { } end ? MoveToTimeZone(end, oldZone, newZone) : null;
+            }
+
+            CalendarEventExceptionHelper.UpdateExceptionFlag(occurrence);
+            return true;
+        };
+    }
+
+    private DateTimeOffset MoveToTimeZone(DateTimeOffset instant, TimeZoneInfo oldZone, TimeZoneInfo newZone) =>
+        timeZoneService.ToUtcInstant(timeZoneService.ToLocalUnspecified(instant, oldZone), newZone);
 
     public async Task<bool> DeleteLeaveSeriesAsync(int id, CancellationToken cancellationToken = default)
     {
@@ -330,23 +432,22 @@ public sealed class SchedulingLeaveSeriesService(
     private static void ApplyCopiedFieldUpdatesPreservingOverrides(
         Event eventEntity,
         LeaveEventCopiedValues oldValues,
-        LeaveEventCopiedValues newValues
+        LeaveEventCopiedValues newValues,
+        Event? previousOccurrence = null
     )
     {
         ArgumentNullException.ThrowIfNull(eventEntity);
         ArgumentNullException.ThrowIfNull(oldValues);
         ArgumentNullException.ThrowIfNull(newValues);
 
-        if (eventEntity.Title == oldValues.Title)
-            eventEntity.Title = newValues.Title;
-        if (eventEntity.Description == oldValues.Description)
-            eventEntity.Description = newValues.Description;
-        if (eventEntity.Notes == oldValues.Notes)
-            eventEntity.Notes = newValues.Notes;
-        if (eventEntity.Color == oldValues.Color)
-            eventEntity.Color = newValues.Color;
-        if (eventEntity.LocationId == oldValues.LocationId)
-            eventEntity.LocationId = newValues.LocationId;
+        var previous = previousOccurrence ?? eventEntity;
+        eventEntity.Title = previous.Title == oldValues.Title ? newValues.Title : previous.Title;
+        eventEntity.Description =
+            previous.Description == oldValues.Description ? newValues.Description : previous.Description;
+        eventEntity.Notes = previous.Notes == oldValues.Notes ? newValues.Notes : previous.Notes;
+        eventEntity.Color = previous.Color == oldValues.Color ? newValues.Color : previous.Color;
+        eventEntity.LocationId =
+            previous.LocationId == oldValues.LocationId ? newValues.LocationId : previous.LocationId;
     }
 
     private sealed record LeaveEventCopiedValues(

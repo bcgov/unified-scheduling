@@ -36,15 +36,18 @@ public sealed class LeaveSeriesMaterializationHandler(UnifiedDbContext db)
         CancellationToken cancellationToken
     )
     {
-        db.LeaveEntries.Add(
-            new LeaveEntry
-            {
-                LeaveSeries = context.LeaveSeries,
-                LeaveTypeId = context.LeaveSeries.LeaveTypeId,
-                Event = eventEntity,
-                Users = context.UserIds.Select(userId => new LeaveEntryUser { UserId = userId }).ToList(),
-            }
-        );
+        var entry = new LeaveEntry
+        {
+            LeaveSeries = context.LeaveSeries,
+            LeaveTypeId = context.LeaveSeries.LeaveTypeId,
+            Event = eventEntity,
+            Users = context.UserIds.Select(userId => new LeaveEntryUser { UserId = userId }).ToList(),
+        };
+        if (context.RestoreOccurrence?.Invoke(entry) == false)
+            // The materializer has staged this event. Leave the previously deleted slot empty.
+            db.Events.Remove(eventEntity);
+        else
+            db.LeaveEntries.Add(entry);
 
         return Task.CompletedTask;
     }
