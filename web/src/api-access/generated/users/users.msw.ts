@@ -15,6 +15,7 @@ import type {
   ExpireUserRoleRequestDto,
   PagedUserResponse,
   PostApiUsersIdUploadPhotoBody,
+  UserNameResponse,
   UserRequestDto,
   UserResponse,
   UserRoleResponseDto,
@@ -495,6 +496,15 @@ export const getPutApiUsersIdResponseMock = (
     },
   ]);
 
+export const getGetApiUsersIdNameResponseMock = (
+  overrideResponse: Partial<Extract<UserNameResponse, object>> = {},
+): UserNameResponse =>
+  faker.helpers.arrayElement([
+    { firstName: (() => faker.person.firstName())(), lastName: (() => faker.person.lastName())(), ...overrideResponse },
+    { firstName: (() => faker.person.firstName())(), lastName: (() => faker.person.lastName())(), ...overrideResponse },
+    { firstName: (() => faker.person.firstName())(), lastName: (() => faker.person.lastName())(), ...overrideResponse },
+  ]);
+
 export const getGetApiUsersIdRolesResponseMock = (): UserRoleResponseDto[] =>
   faker.helpers.arrayElement([
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
@@ -798,6 +808,28 @@ export const getPutApiUsersIdMockHandler = (
   );
 };
 
+export const getGetApiUsersIdNameMockHandler = (
+  overrideResponse?:
+    | UserNameResponse
+    | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<UserNameResponse> | UserNameResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ id: string }>(
+    '*/api/users/:id/name',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetApiUsersIdNameResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetApiUsersIdRolesMockHandler = (
   overrideResponse?:
     | UserRoleResponseDto[]
@@ -918,6 +950,7 @@ export const getUsersMock = () => [
   getGetApiUsersPagedMockHandler(),
   getGetApiUsersIdMockHandler(),
   getPutApiUsersIdMockHandler(),
+  getGetApiUsersIdNameMockHandler(),
   getGetApiUsersIdRolesMockHandler(),
   getPostApiUsersIdRolesMockHandler(),
   getPostApiUsersIdRolesExpireMockHandler(),

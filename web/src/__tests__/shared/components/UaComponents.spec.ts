@@ -9,9 +9,9 @@ import UaPageHeader from '@/shared/components/UaPageHeader.vue';
 import UaPlaceholderPage from '@/shared/components/UaPlaceholderPage.vue';
 import UaTextField from '@/shared/components/UaTextField.vue';
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createVuetify } from 'vuetify';
-import { getGetApiUsersIdMockHandler, getGetApiUsersIdResponseMock } from '@/api-access/generated/users/users.msw';
+import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { createTestApp } from '../../helpers/createTestApp';
 
@@ -39,11 +39,9 @@ describe('UaAuditDisplay', () => {
     'displays the selected audit user and timestamp in the requested time zone ($mode)',
     async ({ mode, name, time }) => {
       server.use(
-        getGetApiUsersIdMockHandler(({ params }) =>
-          getGetApiUsersIdResponseMock(
-            params.id === 'user-1'
-              ? { id: 'user-1', firstName: 'Jane', lastName: 'Smith' }
-              : { id: 'user-2', firstName: 'Taylor', lastName: 'Ng' },
+        http.get('*/api/users/:id/name', ({ params }) =>
+          HttpResponse.json(
+            params.id === 'user-1' ? { firstName: 'Jane', lastName: 'Smith' } : { firstName: 'Taylor', lastName: 'Ng' },
           ),
         ),
       );
@@ -78,6 +76,53 @@ describe('UaAuditDisplay', () => {
     });
 
     expect(wrapper.text()).toContain('Unknown user');
+  });
+
+  it.each([
+    { outcome: 'returns 404', response: () => HttpResponse.json({ title: 'Not Found' }, { status: 404 }) },
+    { outcome: 'returns blank names', response: () => HttpResponse.json({ firstName: '', lastName: '' }) },
+  ])('displays Unknown user when the name lookup $outcome', async ({ response }) => {
+    let lookupRequested = false;
+    server.use(
+      http.get('*/api/users/audit-user/name', () => {
+        lookupRequested = true;
+        return response();
+      }),
+    );
+    const wrapper = mount(UaAuditDisplay, { props: { audit: { createdById: 'audit-user' } } });
+
+    await vi.waitFor(() => expect(lookupRequested).toBe(true));
+    await flushPromises();
+
+    expect(wrapper.text()).toBe('Unknown user');
+  });
+
+  it('keeps the current name when a previous lookup finishes later', async () => {
+    let firstLookupStarted = false;
+    let completeFirstLookup!: () => void;
+    const pendingFirstLookup = new Promise<void>((resolve) => {
+      completeFirstLookup = resolve;
+    });
+    server.use(
+      http.get('*/api/users/user-1/name', async () => {
+        firstLookupStarted = true;
+        await pendingFirstLookup;
+        return HttpResponse.json({ firstName: 'Jane', lastName: 'Smith' });
+      }),
+      http.get('*/api/users/user-2/name', () => HttpResponse.json({ firstName: 'Taylor', lastName: 'Ng' })),
+    );
+    const wrapper = mount(UaAuditDisplay, { props: { audit: { createdById: 'user-1' } } });
+
+    try {
+      await vi.waitFor(() => expect(firstLookupStarted).toBe(true));
+      await wrapper.setProps({ audit: { createdById: 'user-2' } });
+      await vi.waitFor(() => expect(wrapper.text()).toBe('Taylor Ng'));
+    } finally {
+      completeFirstLookup();
+      await flushPromises();
+    }
+
+    expect(wrapper.text()).toBe('Taylor Ng');
   });
 });
 

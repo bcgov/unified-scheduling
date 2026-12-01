@@ -11,6 +11,7 @@ import type {
   GetApiUsersParams,
   PagedUserResponse,
   PostApiUsersIdUploadPhotoBody,
+  UserNameResponse,
   UserRequestDto,
   UserResponse,
   UserRoleResponseDto,
@@ -53,6 +54,9 @@ export const putApiUsersId = (
     { url: `/api/users/${id}`, method: 'PUT', headers: { 'Content-Type': 'application/json' }, data: userRequestDto },
     options,
   );
+};
+export const getApiUsersIdName = (id: string, options?: SecondParameter<typeof useFetchAPI<UserNameResponse>>) => {
+  return useFetchAPI<UserNameResponse>({ url: `/api/users/${id}/name`, method: 'GET' }, options);
 };
 export const getApiUsersIdRoles = (
   id: string,
@@ -118,6 +122,7 @@ export type PostApiUsersResult = NonNullable<Awaited<ReturnType<typeof postApiUs
 export type GetApiUsersPagedResult = NonNullable<Awaited<ReturnType<typeof getApiUsersPaged>>>;
 export type GetApiUsersIdResult = NonNullable<Awaited<ReturnType<typeof getApiUsersId>>>;
 export type PutApiUsersIdResult = NonNullable<Awaited<ReturnType<typeof putApiUsersId>>>;
+export type GetApiUsersIdNameResult = NonNullable<Awaited<ReturnType<typeof getApiUsersIdName>>>;
 export type GetApiUsersIdRolesResult = NonNullable<Awaited<ReturnType<typeof getApiUsersIdRoles>>>;
 export type PostApiUsersIdRolesResult = NonNullable<Awaited<ReturnType<typeof postApiUsersIdRoles>>>;
 export type PostApiUsersIdRolesExpireResult = NonNullable<Awaited<ReturnType<typeof postApiUsersIdRolesExpire>>>;

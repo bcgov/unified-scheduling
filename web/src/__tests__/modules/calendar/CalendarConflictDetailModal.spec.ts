@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { getGetApiUsersIdMockHandler, getGetApiUsersIdResponseMock } from '@/api-access/generated/users/users.msw';
+import { http, HttpResponse } from 'msw';
 import CalendarConflictDetailModal from '@/modules/calendar/components/CalendarConflictDetailModal.vue';
 import UaTextarea from '@/shared/components/UaTextarea.vue';
 import type { CalendarConflict } from '@/modules/calendar/calendarTypes';
@@ -60,16 +60,7 @@ describe('CalendarConflictDetailModal', () => {
   });
 
   it('displays who last updated an existing override', async () => {
-    server.use(
-      getGetApiUsersIdMockHandler(
-        getGetApiUsersIdResponseMock({
-          id: 'user-2',
-          firstName: 'Taylor',
-          lastName: 'Ng',
-          idirName: 'tng',
-        }),
-      ),
-    );
+    server.use(http.get('*/api/users/user-2/name', () => HttpResponse.json({ firstName: 'Taylor', lastName: 'Ng' })));
     const conflict = createConflict(101, 102, 'First assignment', 'Second assignment');
     conflict.isOverridden = true;
     conflict.createdById = 'user-1';

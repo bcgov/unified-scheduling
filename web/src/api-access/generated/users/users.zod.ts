@@ -214,6 +214,15 @@ export const PutApiUsersIdResponse = zod.object({
   lastPhotoUpdate: zod.iso.datetime({ offset: true }).nullish(),
 });
 
+export const GetApiUsersIdNameParams = zod.strictObject({
+  id: zod.uuid(),
+});
+
+export const GetApiUsersIdNameResponse = zod.object({
+  firstName: zod.string(),
+  lastName: zod.string(),
+});
+
 export const GetApiUsersIdRolesParams = zod.strictObject({
   id: zod.uuid(),
 });

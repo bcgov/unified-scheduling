@@ -172,6 +172,7 @@ export * from './userInfo.ts';
 export * from './userLocationResponseDto.ts';
 export * from './userManagementFeatureFlags.ts';
 export * from './userManagementFeatureFlagsUserBadgeNumber.ts';
+export * from './userNameResponse.ts';
 export * from './userRequestDto.ts';
 export * from './userResponse.ts';
 export * from './userRoleResponseDto.ts';

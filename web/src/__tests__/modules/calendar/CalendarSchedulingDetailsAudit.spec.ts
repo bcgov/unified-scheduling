@@ -11,7 +11,6 @@ import {
   getGetApiSchedulingShiftsEntriesIdMockHandler,
   getGetApiSchedulingShiftsSeriesIdMockHandler,
 } from '@/api-access/generated/shift/shift.msw';
-import { getGetApiUsersIdMockHandler, getGetApiUsersIdResponseMock } from '@/api-access/generated/users/users.msw';
 import { Permissions } from '@/api-access/generated/models';
 import CalendarSchedulingAssignmentModal from '@/modules/scheduling/CalendarSchedulingAssignmentModal.vue';
 import CalendarSchedulingShiftDetailModal from '@/modules/scheduling/CalendarSchedulingShiftDetailModal.vue';
@@ -55,8 +54,8 @@ function mockAuditUsers() {
     'series-creator': 'Taylor Ng',
     'series-updater': 'Sam Torres',
   };
-  return getGetApiUsersIdMockHandler(({ params }) =>
-    getGetApiUsersIdResponseMock({ id: String(params.id), firstName: names[String(params.id)], lastName: '' }),
+  return http.get('*/api/users/:id/name', ({ params }) =>
+    HttpResponse.json({ firstName: names[String(params.id)], lastName: '' }),
   );
 }
 
@@ -114,15 +113,15 @@ describe('Scheduling details audit', () => {
   });
 
   it('shows assignment audits for the current scope and clears them during loading and after failed or legacy loads', async () => {
-    let userLookupDenied = false;
+    let userLookupFailed = false;
     let completeSeriesLoad!: (response: typeof series) => void;
     const pendingSeries = new Promise<typeof series>((resolve) => {
       completeSeriesLoad = resolve;
     });
     server.use(
-      http.get('*/api/users/entry-creator', () => {
-        userLookupDenied = true;
-        return new HttpResponse(null, { status: 403 });
+      http.get('*/api/users/entry-creator/name', () => {
+        userLookupFailed = true;
+        return new HttpResponse(null, { status: 404 });
       }),
       mockAuditUsers(),
       http.get('*/api/scheduling/assignments/entries/42', () => HttpResponse.json({ ...entry, updatedOn: null })),
@@ -148,7 +147,7 @@ describe('Scheduling details audit', () => {
     });
 
     await vi.waitFor(() => {
-      expect(userLookupDenied).toBe(true);
+      expect(userLookupFailed).toBe(true);
       expect(wrapper.text()).toContain('Occurrence');
       expect(wrapper.text()).toContain('Created by:');
       expect(wrapper.text()).toContain('Unknown user');

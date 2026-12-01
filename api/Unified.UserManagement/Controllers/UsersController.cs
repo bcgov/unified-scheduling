@@ -103,6 +103,26 @@ public class UsersController(
     }
 
     /// <summary>
+    /// Returns a user's first and last name for audit display.
+    /// </summary>
+    /// <param name="id">The user identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The requested user's name if found.</returns>
+    [HttpGet("{id:guid}/name")]
+    [ProducesResponseType(typeof(UserNameResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UserNameResponse>> GetNameById(Guid id, CancellationToken cancellationToken)
+    {
+        var userName = await userService.GetNameByIdAsync(id, cancellationToken);
+        if (userName is null)
+        {
+            return NotFound();
+        }
+
+        return Ok(userName);
+    }
+
+    /// <summary>
     /// Returns role assignments for a user.
     /// </summary>
     /// <param name="id">The user identifier.</param>

@@ -148,6 +148,15 @@ public sealed class UserService(
             .SingleOrDefaultAsync(cancellationToken);
     }
 
+    public Task<UserNameResponse?> GetNameByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return DB
+            .Users.AsNoTracking()
+            .Where(user => user.Id == id)
+            .Select(user => new UserNameResponse(user.FirstName, user.LastName))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<UserResponse> CreateAsync(UserRequestDto request, CancellationToken cancellationToken = default)
     {
         await EnsureIdirNameIsUniqueAsync(request.IdirName, cancellationToken: cancellationToken);
