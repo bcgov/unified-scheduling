@@ -20,8 +20,8 @@ public sealed class LoanOutCalendarMapper
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        var eventEntity =
-            entry.Event ?? throw new InvalidOperationException($"LoanOut entry {entry.Id} has no associated event.");
+        var eventEntity = entry.Event
+            ?? throw new InvalidOperationException($"LoanOut entry {entry.Id} has no associated event.");
 
         return eventEntity.Adapt<LoanOutCalendarEvent>(LoanOutCalendarMappingConfig) with
         {
@@ -49,8 +49,7 @@ public sealed class LoanOutCalendarMapper
             )
             .Select(entry =>
             {
-                var eventEntity =
-                    entry.Event
+                var eventEntity = entry.Event
                     ?? throw new InvalidOperationException($"LoanOut entry {entry.Id} has no associated event.");
 
                 return eventEntity.Adapt<LoanOutMetaData>(LoanOutCalendarMappingConfig) with

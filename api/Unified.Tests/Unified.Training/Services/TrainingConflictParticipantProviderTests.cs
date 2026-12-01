@@ -228,9 +228,8 @@ public sealed class TrainingConflictParticipantProviderTests : IAsyncLifetime
 
         Assert.Equal(2, participants.Count);
         Assert.All(participants, participant => Assert.Equal("training", participant.EventTypeCode));
-        Assert.Contains(
-            participants,
-            participant => participant.EventId == TrainingConflictParticipantProvider.IdentityFor(first.Id).EventId
+        Assert.Contains(participants, participant =>
+            participant.EventId == TrainingConflictParticipantProvider.IdentityFor(first.Id).EventId
         );
         var legacy = Assert.Single(participants, participant => participant.SourceEntityId == second.Id);
         Assert.Equal("training", legacy.SourceModule);

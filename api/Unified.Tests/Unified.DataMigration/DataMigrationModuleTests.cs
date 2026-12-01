@@ -84,13 +84,11 @@ public sealed class DataMigrationModuleTests
         await host.StartAsync(TestContext.Current.CancellationToken);
 
         Assert.False(host.Services.GetRequiredService<IOptions<DataMigrationFeatureFlags>>().Value.Enabled);
-        Assert.DoesNotContain(
-            builder.Services,
-            descriptor =>
-                descriptor.ServiceType == typeof(DataMigrationOrchestrator)
-                || descriptor.ServiceType == typeof(DataMigrationControlService)
-                || descriptor.ServiceType == typeof(IConfigureOptions<DataMigrationOptions>)
-                || descriptor.ServiceType == typeof(IValidateOptions<DataMigrationOptions>)
+        Assert.DoesNotContain(builder.Services, descriptor =>
+            descriptor.ServiceType == typeof(DataMigrationOrchestrator)
+            || descriptor.ServiceType == typeof(DataMigrationControlService)
+            || descriptor.ServiceType == typeof(IConfigureOptions<DataMigrationOptions>)
+            || descriptor.ServiceType == typeof(IValidateOptions<DataMigrationOptions>)
         );
         await host.StopAsync(TestContext.Current.CancellationToken);
     }
@@ -149,17 +147,12 @@ public sealed class DataMigrationModuleTests
         Assert.True(source.Enabled);
         Assert.Equal("Host=source", source.ConnectionString);
         Assert.Equal(10, source.BatchSize);
-        Assert.Contains(
-            builder.Services,
-            descriptor =>
-                descriptor.ServiceType == typeof(DataMigrationOrchestrator)
-                && descriptor.Lifetime == ServiceLifetime.Scoped
+        Assert.Contains(builder.Services, descriptor =>
+            descriptor.ServiceType == typeof(DataMigrationOrchestrator) && descriptor.Lifetime == ServiceLifetime.Scoped
         );
-        Assert.Contains(
-            builder.Services,
-            descriptor =>
-                descriptor.ServiceType == typeof(DataMigrationControlService)
-                && descriptor.Lifetime == ServiceLifetime.Scoped
+        Assert.Contains(builder.Services, descriptor =>
+            descriptor.ServiceType == typeof(DataMigrationControlService)
+            && descriptor.Lifetime == ServiceLifetime.Scoped
         );
         await host.StopAsync(TestContext.Current.CancellationToken);
     }

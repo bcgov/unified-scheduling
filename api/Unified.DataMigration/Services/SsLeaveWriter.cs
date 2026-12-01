@@ -157,8 +157,7 @@ public sealed class SsLeaveWriter(UnifiedDbContext db)
                         throw new SsReject("EmptyInterval");
                     var zone = SsWriteSession.Timezone(row, false);
                     var userId = Guid.Parse(await session.ResolveAsync("User", row.Guid("SheriffId")?.ToString(), ct));
-                    var typeId =
-                        await session.ResolveIntAsync("LeaveType", row.Int("LeaveTypeId"), ct)
+                    var typeId = await session.ResolveIntAsync("LeaveType", row.Int("LeaveTypeId"), ct)
                         ?? throw new SsReject("MissingLeaveType");
                     var user = await db.Users.SingleAsync(x => x.Id == userId, ct);
                     var fallbackZone = zone;
@@ -183,39 +182,30 @@ public sealed class SsLeaveWriter(UnifiedDbContext db)
                             Expiry = row.Date("ExpiryDate"),
                         }
                     );
-                    if (
-                        await session.ReplayAsync(
-                            "SheriffLeave",
-                            row,
-                            hash,
-                            false,
-                            ct,
-                            async () =>
-                            {
-                                var id = int.Parse(await session.ResolveAsync("SheriffLeave", row.Id, ct));
-                                var owned = await db
-                                    .LeaveEntries.Include(x => x.Event)
-                                    .Include(x => x.Users)
-                                    .SingleAsync(x => x.Id == id, ct);
-                                if (owned.Users.Count != 1)
-                                    throw new SsReject("AmbiguousOwnedLeaveUsers");
-                                owned.Users.Single().UserId = userId;
-                                owned.LeaveTypeId = typeId;
-                                owned.UpdatedOn = session.Now;
-                                var e = owned.Event!;
-                                e.Title = title;
-                                e.Description = row.Text("Comment");
-                                e.StartAtUtc = dates.Start;
-                                e.EndAtUtc = dates.End;
-                                e.TimeZoneId = zone;
-                                e.LocationId = user.HomeLocationId;
-                                e.StatusTypeCode = status;
-                                e.CancelledAt = row.Date("ExpiryDate");
-                                e.CancellationReason = row.Text("ExpiryReason");
-                                e.UpdatedOn = session.Now;
-                            }
-                        )
-                    )
+                    if (await session.ReplayAsync("SheriffLeave", row, hash, false, ct, async () =>
+                        {
+                            var id = int.Parse(await session.ResolveAsync("SheriffLeave", row.Id, ct));
+                            var owned = await db
+                                .LeaveEntries.Include(x => x.Event)
+                                .Include(x => x.Users)
+                                .SingleAsync(x => x.Id == id, ct);
+                            if (owned.Users.Count != 1)
+                                throw new SsReject("AmbiguousOwnedLeaveUsers");
+                            owned.Users.Single().UserId = userId;
+                            owned.LeaveTypeId = typeId;
+                            owned.UpdatedOn = session.Now;
+                            var e = owned.Event!;
+                            e.Title = title;
+                            e.Description = row.Text("Comment");
+                            e.StartAtUtc = dates.Start;
+                            e.EndAtUtc = dates.End;
+                            e.TimeZoneId = zone;
+                            e.LocationId = user.HomeLocationId;
+                            e.StatusTypeCode = status;
+                            e.CancelledAt = row.Date("ExpiryDate");
+                            e.CancellationReason = row.Text("ExpiryReason");
+                            e.UpdatedOn = session.Now;
+                        }))
                         return;
                     var targetEvent = session.Stamp(
                         new Event

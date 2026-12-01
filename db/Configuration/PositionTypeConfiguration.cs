@@ -16,13 +16,11 @@ public class PositionTypeConfiguration : BaseEntityConfiguration<PositionType>
 
         builder.HasIndex(b => b.Code).IsUnique();
 
-        builder.ToTable(
-            "PositionTypes",
-            table =>
-                table.HasCheckConstraint(
-                    "CK_PositionTypes_DisplayOrderPositive",
-                    "\"DisplayOrder\" > 0"
-                )
+        builder.ToTable("PositionTypes", table =>
+            table.HasCheckConstraint(
+                "CK_PositionTypes_DisplayOrderPositive",
+                "\"DisplayOrder\" > 0"
+            )
         );
 
         base.Configure(builder);

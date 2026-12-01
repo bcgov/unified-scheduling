@@ -23,9 +23,8 @@ public sealed class AssignmentDefinitionRequestValidatorTests
             TestContext.Current.CancellationToken
         );
 
-        Assert.Contains(
-            result.Errors,
-            error => error.PropertyName == nameof(AssignmentDefinitionRequest.DefaultCapacity)
+        Assert.Contains(result.Errors, error =>
+            error.PropertyName == nameof(AssignmentDefinitionRequest.DefaultCapacity)
         );
     }
 
@@ -43,9 +42,8 @@ public sealed class AssignmentDefinitionRequestValidatorTests
             TestContext.Current.CancellationToken
         );
         Assert.Contains(result.Errors, error => error.PropertyName == nameof(AssignmentDefinitionRequest.CategoryId));
-        Assert.Contains(
-            result.Errors,
-            error => error.PropertyName == nameof(AssignmentDefinitionRequest.SubCategoryId)
+        Assert.Contains(result.Errors, error =>
+            error.PropertyName == nameof(AssignmentDefinitionRequest.SubCategoryId)
         );
     }
 
@@ -68,9 +66,8 @@ public sealed class AssignmentDefinitionRequestValidatorTests
             TestContext.Current.CancellationToken
         );
 
-        Assert.Contains(
-            result.Errors,
-            error => error.PropertyName == nameof(AssignmentDefinitionRequest.ExpiryDateUtc)
+        Assert.Contains(result.Errors, error =>
+            error.PropertyName == nameof(AssignmentDefinitionRequest.ExpiryDateUtc)
         );
     }
 }

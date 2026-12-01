@@ -25,10 +25,9 @@ public static class JCInterfaceModule
         // Read SkipSync directly from configuration (before the options pipeline exists)
         // so we can decide whether data-annotation validation should run at all. When
         // SkipSync is true, Url/Username/Password aren't required and shouldn't block startup.
-        var skipSync =
-            configuration
-                .GetSection(JCInterfaceOptions.SectionName)
-                .GetValue<bool?>(nameof(JCInterfaceOptions.SkipSync))
+        var skipSync = configuration
+            .GetSection(JCInterfaceOptions.SectionName)
+            .GetValue<bool?>(nameof(JCInterfaceOptions.SkipSync))
             ?? new JCInterfaceOptions().SkipSync;
 
         var optionsBuilder = services

@@ -50,15 +50,12 @@ namespace Unified.Db.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey(
-                        "PK_DataMigrationSimulationCandidates",
-                        x => new
-                        {
-                            x.RunId,
-                            x.EntityType,
-                            x.LegacyId,
-                        }
-                    );
+                    table.PrimaryKey("PK_DataMigrationSimulationCandidates", x => new
+                    {
+                        x.RunId,
+                        x.EntityType,
+                        x.LegacyId,
+                    });
                     table.ForeignKey(
                         name: "FK_DataMigrationSimulationCandidates_DataMigrationSimulations_~",
                         column: x => x.RunId,

@@ -32,24 +32,21 @@ public sealed class AssignmentDefinitionConfiguration
             .WithMany()
             .HasForeignKey(x => x.SubCategoryId)
             .OnDelete(DeleteBehavior.Restrict);
-        builder.ToTable(
-            "AssignmentDefinitions",
-            table =>
-            {
-                table.HasCheckConstraint(
-                    "CK_AssignmentDefinitions_DefaultCapacityAtLeastOne",
-                    "\"DefaultCapacity\" >= 1"
-                );
-                table.HasCheckConstraint(
-                    "CK_AssignmentDefinitions_ExpiryAfterEffective",
-                    "\"ExpiryDateUtc\" IS NULL OR \"ExpiryDateUtc\" > \"EffectiveDateUtc\""
-                );
-                table.HasCheckConstraint(
-                    "CK_AssignmentDefinitions_DefaultEndAfterStart",
-                    "\"DefaultStartTime\" IS NULL OR \"DefaultEndTime\" IS NULL OR \"DefaultEndTime\" > \"DefaultStartTime\""
-                );
-            }
-        );
+        builder.ToTable("AssignmentDefinitions", table =>
+        {
+            table.HasCheckConstraint(
+                "CK_AssignmentDefinitions_DefaultCapacityAtLeastOne",
+                "\"DefaultCapacity\" >= 1"
+            );
+            table.HasCheckConstraint(
+                "CK_AssignmentDefinitions_ExpiryAfterEffective",
+                "\"ExpiryDateUtc\" IS NULL OR \"ExpiryDateUtc\" > \"EffectiveDateUtc\""
+            );
+            table.HasCheckConstraint(
+                "CK_AssignmentDefinitions_DefaultEndAfterStart",
+                "\"DefaultStartTime\" IS NULL OR \"DefaultEndTime\" IS NULL OR \"DefaultEndTime\" > \"DefaultStartTime\""
+            );
+        });
         base.Configure(builder);
     }
 }

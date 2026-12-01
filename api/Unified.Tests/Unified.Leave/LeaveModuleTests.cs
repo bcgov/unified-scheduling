@@ -77,9 +77,8 @@ public sealed class LeaveModuleTests
 
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(CalendarLifecycleService));
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(IRecurrenceRuleValidator));
-        Assert.DoesNotContain(
-            services,
-            descriptor => descriptor.ServiceType == typeof(IEventSeriesMaterializationService)
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(IEventSeriesMaterializationService)
         );
     }
 
@@ -102,12 +101,10 @@ public sealed class LeaveModuleTests
     }
 
     private static void AssertScoped<TService, TImplementation>(IServiceCollection services) =>
-        Assert.Contains(
-            services,
-            d =>
-                d.Lifetime == ServiceLifetime.Scoped
-                && d.ServiceType == typeof(TService)
-                && d.ImplementationType == typeof(TImplementation)
+        Assert.Contains(services, d =>
+            d.Lifetime == ServiceLifetime.Scoped
+            && d.ServiceType == typeof(TService)
+            && d.ImplementationType == typeof(TImplementation)
         );
 
     private static IConfiguration CreateConfiguration(string? enabled, string? calendarEnabled = "True") =>

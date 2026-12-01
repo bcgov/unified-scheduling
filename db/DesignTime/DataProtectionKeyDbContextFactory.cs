@@ -15,12 +15,8 @@ public class DataProtectionKeyDbContextFactory
             );
 
         var options = new DbContextOptionsBuilder<DataProtectionKeyDbContext>()
-            .UseNpgsql(
-                connectionString,
-                npgsql =>
-                    npgsql.MigrationsHistoryTable(
-                        DataProtectionKeyDbContext.MigrationsHistoryTableName
-                    )
+            .UseNpgsql(connectionString, npgsql =>
+                npgsql.MigrationsHistoryTable(DataProtectionKeyDbContext.MigrationsHistoryTableName)
             )
             .Options;
         return new DataProtectionKeyDbContext(options);

@@ -61,13 +61,11 @@ public class EventSeriesConfiguration : BaseEntityConfiguration<EventSeries>
         builder.HasIndex(b => b.LocationId);
         builder.HasIndex(b => b.StartAtUtc);
 
-        builder.ToTable(
-            "EventSeries",
-            table =>
-                table.HasCheckConstraint(
-                    "CK_EventSeries_EndAfterStart",
-                    "\"EndAtUtc\" IS NULL OR \"EndAtUtc\" > \"StartAtUtc\""
-                )
+        builder.ToTable("EventSeries", table =>
+            table.HasCheckConstraint(
+                "CK_EventSeries_EndAfterStart",
+                "\"EndAtUtc\" IS NULL OR \"EndAtUtc\" > \"StartAtUtc\""
+            )
         );
 
         base.Configure(builder);

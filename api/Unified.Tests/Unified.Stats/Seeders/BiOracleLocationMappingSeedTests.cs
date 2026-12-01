@@ -15,19 +15,15 @@ public sealed class BiOracleLocationMappingSeedTests
         Assert.Equal(119, definitions.Count);
         Assert.Equal(119, definitions.Select(mapping => mapping.JustinLocationCode).Distinct().Count());
         Assert.Equal(119, definitions.Select(mapping => mapping.CrtLocId).Distinct().Count());
-        Assert.All(
-            definitions,
-            mapping =>
-            {
-                Assert.False(string.IsNullOrWhiteSpace(mapping.JustinLocationCode));
-                Assert.Equal(4, mapping.JustinLocationCode.Length);
-                Assert.Equal(mapping.JustinLocationCode.Trim(), mapping.JustinLocationCode);
-            }
-        );
+        Assert.All(definitions, mapping =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(mapping.JustinLocationCode));
+            Assert.Equal(4, mapping.JustinLocationCode.Length);
+            Assert.Equal(mapping.JustinLocationCode.Trim(), mapping.JustinLocationCode);
+        });
         Assert.Contains(definitions, mapping => mapping.JustinLocationCode == "5831" && mapping.CrtLocId == 127);
-        Assert.Contains(
-            definitions,
-            mapping => mapping.Id == 119 && mapping.JustinLocationCode == "1131" && mapping.CrtLocId == 310
+        Assert.Contains(definitions, mapping =>
+            mapping.Id == 119 && mapping.JustinLocationCode == "1131" && mapping.CrtLocId == 310
         );
     }
 
