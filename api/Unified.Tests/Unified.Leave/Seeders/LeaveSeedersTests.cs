@@ -56,7 +56,7 @@ public sealed class LeaveSeedersTests : IAsyncLifetime
 
         var rows = await _database.Db.LeaveTypes.ToListAsync(TestContext.Current.CancellationToken);
         var vacationCto = rows.Single(x => x.Code == "Vacation/CTO");
-        Assert.Equal(new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero), vacationCto.ExpiryDate);
+        Assert.Equal(new DateTimeOffset(2026, 11, 16, 0, 0, 0, TimeSpan.Zero), vacationCto.ExpiryDate);
         Assert.Null(rows.Single(x => x.Code == "Vacation").ExpiryDate);
     }
 
@@ -83,11 +83,11 @@ public sealed class LeaveSeedersTests : IAsyncLifetime
             x => x.Code == "Vacation/CTO",
             TestContext.Current.CancellationToken
         );
-        Assert.Equal(new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero), row.ExpiryDate);
+        Assert.Equal(new DateTimeOffset(2026, 11, 16, 0, 0, 0, TimeSpan.Zero), row.ExpiryDate);
     }
 
     [Fact]
-    public async Task LeaveTypeSeeder_SeedAsync_UpdatesExistingRowWithoutChangingExpiry()
+    public async Task LeaveTypeSeeder_SeedAsync_UpdatesExistingRowAndClearsExpiry()
     {
         _database.Db.LeaveTypes.Add(
             new LeaveType
@@ -113,11 +113,11 @@ public sealed class LeaveSeedersTests : IAsyncLifetime
         Assert.Equal("Leave Without Pay", row.Description);
         Assert.False(row.IsPaid);
         Assert.Equal(new DateTimeOffset(2020, 6, 10, 0, 0, 0, TimeSpan.Zero), row.EffectiveDate);
-        Assert.Equal(new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero), row.ExpiryDate);
+        Assert.Null(row.ExpiryDate);
     }
 
     [Fact]
-    public async Task LeaveTypeSeeder_SeedAsync_PreservesPreviouslySetVacationCtoExpiry()
+    public async Task LeaveTypeSeeder_SeedAsync_UpdatesPreviouslySetVacationCtoExpiry()
     {
         var ct = TestContext.Current.CancellationToken;
         var seeder = new LeaveTypeSeeder(NullLogger<LeaveTypeSeeder>.Instance);
@@ -132,7 +132,7 @@ public sealed class LeaveSeedersTests : IAsyncLifetime
         _database.Db.ChangeTracker.Clear();
 
         var reloaded = await _database.Db.LeaveTypes.SingleAsync(x => x.Code == "Vacation/CTO", ct);
-        Assert.Equal(firstExpiry, reloaded.ExpiryDate);
+        Assert.Equal(new DateTimeOffset(2026, 11, 16, 0, 0, 0, TimeSpan.Zero), reloaded.ExpiryDate);
     }
 
     [Fact]

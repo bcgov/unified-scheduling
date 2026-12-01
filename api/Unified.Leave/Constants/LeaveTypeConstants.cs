@@ -13,7 +13,7 @@ public static class LeaveTypeConstants
             ["Vacation/CTO"] = (
                 "Annual Vacation or Cumulative Leave (CTO) or Earned Leave (ETO)",
                 true,
-                new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero)
+                new DateTimeOffset(2026, 11, 16, 0, 0, 0, TimeSpan.Zero)
             ),
             ["Special"] = ("Special Leave", true, null),
             ["LWOP"] = ("Leave Without Pay", false, null),
