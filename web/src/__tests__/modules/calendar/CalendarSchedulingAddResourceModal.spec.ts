@@ -134,6 +134,90 @@ describe('CalendarSchedulingAddResourceModal', () => {
     document.body.innerHTML = '';
   });
 
+  it.each(['entries', 'series'])(
+    'creates leave %s with the selected location and scheduled employee',
+    async (endpoint) => {
+      const userId = '3d6f0a75-0a77-4dd9-9f5a-f4d0a0bc4f62';
+      let saved: unknown;
+      server.use(
+        http.get('*/api/users', () =>
+          HttpResponse.json([
+            { id: userId, firstName: 'Alex', lastName: 'Alpha', isEnabled: true, homeLocationId: 12 },
+          ]),
+        ),
+        http.get('*/api/leave/leave-types', () => HttpResponse.json([{ id: 9, name: 'Vacation' }])),
+        http.post(`*/api/scheduling/leave/${endpoint}`, async ({ request }) => {
+          saved = await request.json();
+          return HttpResponse.json({ id: 42 });
+        }),
+      );
+      const { default: CalendarSchedulingAddResourceModal } =
+        await import('@/modules/scheduling/CalendarSchedulingAddResourceModal.vue');
+      const app = await createTestApp({
+        featureFlags: { Leave: { enabled: true } },
+        permissions: [Permissions.LeaveCreateAndAssign],
+      });
+      const locationsStore = useLocationsStore(app.pinia);
+      locationsStore.entities = [
+        { id: 12, name: 'Vancouver', timezone: 'America/Vancouver' },
+        { id: 8, name: 'Toronto', timezone: 'America/Toronto' },
+        { id: 9, name: 'Edmonton', timezone: 'America/Edmonton' },
+      ];
+      locationsStore.setSelectedLocationId('12');
+      const wrapper = mount(CalendarSchedulingAddResourceModal, {
+        props: {
+          initialDate: '2026-06-10',
+          resource: { id: userId, type: 'user', title: 'Alex Alpha' },
+        },
+        global: {
+          plugins: app.mountPlugins,
+          stubs: { UaModal: { template: '<div><slot /><slot name="actions" /></div>' } },
+        },
+      });
+      try {
+        const form = wrapper.getComponent({ name: 'LeaveForm' });
+        expect(form.props('modelValue')).toMatchObject({ locationId: 12, userIds: [userId] });
+        await vi.waitFor(() => expect(form.props('employeeOptions')).toMatchObject([{ code: userId }]));
+        const locationSelect = form
+          .findAllComponents({ name: 'UaSelect' })
+          .find((select) => select.vm.$attrs.id === 'user-leave-location');
+        expect(locationSelect?.props('items')).toContainEqual({ code: 8, description: 'Toronto' });
+        locationSelect!.vm.$emit('update:modelValue', 8);
+        await flushPromises();
+        expect(locationsStore.selectedLocationId).toBe('12');
+        expect(form.props('employeeOptions')).toMatchObject([{ code: userId }]);
+        expect(form.props('modelValue')).toMatchObject({ locationId: 8, userIds: [userId] });
+
+        locationsStore.setSelectedLocationId(9);
+        await flushPromises();
+        expect(form.props('modelValue')).toMatchObject({ locationId: 8, userIds: [userId] });
+        expect(form.props('timeZoneId')).toBe('America/Toronto');
+        form.vm.$emit('update:modelValue', {
+          ...form.props('modelValue'),
+          leaveType: 9,
+          ...(endpoint === 'series' ? { repeatMode: 'custom', recurrenceRule: 'FREQ=DAILY;COUNT=2' } : {}),
+        });
+        await flushPromises();
+        await wrapper
+          .findAll('button')
+          .find((button) => button.text() === 'Save')!
+          .trigger('click');
+        await vi.waitFor(() =>
+          expect(saved).toMatchObject({
+            locationId: 8,
+            timeZoneId: 'America/Toronto',
+            userIds: [userId],
+            startAtUtc: '2026-06-10T13:00:00Z',
+            endAtUtc: '2026-06-10T21:00:00Z',
+            ...(endpoint === 'series' ? { recurrenceRule: 'FREQ=DAILY;COUNT=2' } : {}),
+          }),
+        );
+      } finally {
+        wrapper.unmount();
+      }
+    },
+  );
+
   it.each(['entry', 'series'])('displays the detailed duplicate loan-out error when creating a %s', async (kind) => {
     const message = 'A selected resource already has a loan-out on one or more of these dates.';
     const userId = '3d6f0a75-0a77-4dd9-9f5a-f4d0a0bc4f62';
