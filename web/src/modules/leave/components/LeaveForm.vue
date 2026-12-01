@@ -8,10 +8,10 @@ import UaTextarea from '@/shared/components/UaTextarea.vue';
 import { repeatOptions, type RepeatMode } from '@/modules/scheduling/calendarSchedulingShiftForm';
 import { defaultEndTime, defaultStartTime, timeOptions } from '@/modules/scheduling/schedulingDateTime';
 import { resolveSchedulingTimeZoneId } from '@/modules/scheduling/schedulingTimeZone';
+import { expandSchedulingRecurrence } from '@/modules/scheduling/schedulingRecurrence';
 import { toUtcBusinessDate } from '@/utils/utcBusinessDate';
 import type { SelectOption, SelectValue } from '@/types/select';
 import { DateTime } from 'luxon';
-import { rrulestr } from 'rrule';
 import { computed, ref, watch } from 'vue';
 import { useLeaveTypeOptions } from '../composables/useLeaveTypeOptions';
 
@@ -72,6 +72,15 @@ const filterDate = computed(() => {
 });
 
 const filteredLeaveTypeOptions = computed(() => props.leaveTypeOptions ?? leaveTypesForSelectedDate.value);
+const displayedLeaveTypeOptions = computed(() => {
+  const selected = allLeaveTypeOptions.value.find(
+    (option) => Number(option.code) === Number(props.modelValue.leaveType),
+  );
+  if (!selected || filteredLeaveTypeOptions.value.some((option) => Number(option.code) === Number(selected.code))) {
+    return filteredLeaveTypeOptions.value;
+  }
+  return [...filteredLeaveTypeOptions.value, { ...selected, props: { disabled: true } }];
+});
 const leaveTypeError = computed(() => {
   if (
     props.modelValue.leaveType != null &&
@@ -91,26 +100,18 @@ const leaveTypeRecurrenceError = computed(() => {
   const startDate = props.modelValue.date;
   if (!expiryDate || !startDate) return '';
   const zone = resolveSchedulingTimeZoneId(props.timeZoneId);
-  const recurrenceEnd = getRecurrenceEndDate(props.modelValue.recurrenceRule, startDate, zone);
+  const recurrenceStart = DateTime.fromISO(startDate, { zone }).startOf('day');
   const expiryDateLocal = DateTime.fromISO(expiryDate, { zone }).startOf('day');
-  if (!recurrenceEnd || !expiryDateLocal.isValid || recurrenceEnd < expiryDateLocal) return '';
+  if (!recurrenceStart.isValid || !expiryDateLocal.isValid) return '';
+  const occurrences = expandSchedulingRecurrence(
+    recurrenceStart,
+    recurrenceStart.diff(recurrenceStart),
+    props.modelValue.recurrenceRule,
+  );
+  if (!occurrences.some((occurrence) => occurrence.start >= expiryDateLocal)) return '';
   return `This leave type expires ${expiryDateLocal.toFormat('LLLL d, yyyy')} before the recurrence ends.`;
 });
 const hasValidationError = computed(() => Boolean(leaveTypeError.value || leaveTypeRecurrenceError.value));
-
-function getRecurrenceEndDate(recurrenceRule: string | null | undefined, startDate: string, zone: string) {
-  const recurrenceStart = DateTime.fromISO(startDate, { zone }).startOf('day');
-  if (!recurrenceStart.isValid) return undefined;
-
-  try {
-    const ruleSet = rrulestr(recurrenceRule ?? '', { dtstart: recurrenceStart.toJSDate(), forceset: true });
-    const lastOccurrence = ruleSet.all().at(-1);
-    if (!lastOccurrence) return undefined;
-    return DateTime.fromJSDate(lastOccurrence, { zone }).startOf('day');
-  } catch {
-    return undefined;
-  }
-}
 
 watch(hasValidationError, (hasError) => emit('validation-change', hasError), { immediate: true });
 
@@ -132,15 +133,18 @@ const updateRepeatMode = (value: SelectValue | undefined) => {
   });
 };
 
-watch([() => props.modelValue.date, () => props.modelValue.leaveType, leaveTypesForSelectedDate], () => {
-  const currentLeaveType = props.modelValue.leaveType;
-  const selectedOptionIsActive =
-    currentLeaveType != null &&
-    filteredLeaveTypeOptions.value.some((option) => Number(option.code) === Number(currentLeaveType));
-  if (currentLeaveType != null && !selectedOptionIsActive) {
-    updateField('leaveType', null);
-  }
-});
+watch(
+  () => props.modelValue.date,
+  () => {
+    const currentLeaveType = props.modelValue.leaveType;
+    const selectedOptionIsActive =
+      currentLeaveType != null &&
+      filteredLeaveTypeOptions.value.some((option) => Number(option.code) === Number(currentLeaveType));
+    if (currentLeaveType != null && !selectedOptionIsActive) {
+      updateField('leaveType', null);
+    }
+  },
+);
 
 const updateRecurrenceRule = (value: string | null) => {
   emit('update:modelValue', { ...props.modelValue, recurrenceRule: value });
@@ -182,7 +186,7 @@ const updateEmployees = (value: SelectValue | undefined) => {
       <UaSelect
         id="user-leave-type"
         :model-value="modelValue.leaveType"
-        :items="filteredLeaveTypeOptions"
+        :items="displayedLeaveTypeOptions"
         :loading="isLoadingLeaveTypes"
         :error="Boolean(leaveTypesError)"
         :disabled="disabled || isLoadingLeaveTypes"
