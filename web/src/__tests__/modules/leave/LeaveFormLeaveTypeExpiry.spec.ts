@@ -28,7 +28,7 @@ describe('LeaveForm leave type expiry', () => {
           allDay: true,
           date,
           leaveType: hasLeaveType ? EXPIRING_LEAVE_TYPE_ID : null,
-          repeatMode: recurrenceRule ? 'custom' : 'never',
+          repeatMode: recurrenceRule ? ('custom' as const) : ('never' as const),
           recurrenceRule,
         },
         showRepeat: false,
