@@ -29,8 +29,8 @@ public static class UserManagementModule
 {
     public static bool IsModuleEnabled(IConfiguration config)
     {
-        var enabled =
-            config.GetSection(UserManagementFeatureFlags.Section).Get<UserManagementFeatureFlags>()?.Enabled ?? false;
+        var enabled = config.GetSection(UserManagementFeatureFlags.Section).Get<UserManagementFeatureFlags>()?.Enabled
+            ?? false;
         return enabled;
     }
 

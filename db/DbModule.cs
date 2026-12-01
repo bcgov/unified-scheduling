@@ -37,12 +37,8 @@ public static class DbModule
         );
 
         services.AddDbContext<DataProtectionKeyDbContext>(options =>
-            options.UseNpgsql(
-                connectionString,
-                npgsql =>
-                    npgsql.MigrationsHistoryTable(
-                        DataProtectionKeyDbContext.MigrationsHistoryTableName
-                    )
+            options.UseNpgsql(connectionString, npgsql =>
+                npgsql.MigrationsHistoryTable(DataProtectionKeyDbContext.MigrationsHistoryTableName)
             )
         );
 

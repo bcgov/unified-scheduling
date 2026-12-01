@@ -30,13 +30,11 @@ public class AuthenticationServiceCollectionExtensionTests
             .Get(OpenIdConnectDefaults.AuthenticationScheme);
 
         Assert.True(options.GetClaimsFromUserInfoEndpoint);
-        Assert.Contains(
-            options.ClaimActions.OfType<JsonKeyClaimAction>(),
-            action => action.ClaimType == UnifiedClaimTypes.IdirId && action.JsonKey == "idir_user_guid"
+        Assert.Contains(options.ClaimActions.OfType<JsonKeyClaimAction>(), action =>
+            action.ClaimType == UnifiedClaimTypes.IdirId && action.JsonKey == "idir_user_guid"
         );
-        Assert.Contains(
-            options.ClaimActions.OfType<JsonKeyClaimAction>(),
-            action => action.ClaimType == "idir_username" && action.JsonKey == "idir_username"
+        Assert.Contains(options.ClaimActions.OfType<JsonKeyClaimAction>(), action =>
+            action.ClaimType == "idir_username" && action.JsonKey == "idir_username"
         );
     }
 
@@ -185,9 +183,8 @@ public class AuthenticationServiceCollectionExtensionTests
             timeProvider.GetUtcNow().AddSeconds(300),
             DateTimeOffset.Parse(context.Properties.GetTokenValue("expires_at")!)
         );
-        Assert.Contains(
-            context.Principal!.Claims,
-            claim => claim.Type == permission.Type && claim.Value == permission.Value
+        Assert.Contains(context.Principal!.Claims, claim =>
+            claim.Type == permission.Type && claim.Value == permission.Value
         );
         Assert.Equal(0, authenticationService.SignOutCallCount);
     }

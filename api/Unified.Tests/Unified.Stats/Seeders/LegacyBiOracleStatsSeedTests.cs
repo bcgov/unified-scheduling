@@ -77,13 +77,11 @@ public sealed class LegacyBiOracleStatsSeedTests
         var historical = await db.StatRecords.SingleAsync(CancellationToken);
         Assert.Equal((408, 37m), (historical.SubCategoryMetricId, historical.Value!.Value));
         Assert.Equal(63, await db.SubCategoryMetrics.CountAsync(s => s.Id >= 449 && s.Id <= 511, CancellationToken));
-        Assert.All(
-            await db.StatCategories.Where(c => c.Id == 32 || c.Id == 33).ToArrayAsync(CancellationToken),
-            c => Assert.True(c.IsArchived)
+        Assert.All(await db.StatCategories.Where(c => c.Id == 32 || c.Id == 33).ToArrayAsync(CancellationToken), c =>
+            Assert.True(c.IsArchived)
         );
-        Assert.All(
-            await db.SubCategories.Where(s => s.Id == 106 || s.Id == 107).ToArrayAsync(CancellationToken),
-            s => Assert.True(s.IsArchived)
+        Assert.All(await db.SubCategories.Where(s => s.Id == 106 || s.Id == 107).ToArrayAsync(CancellationToken), s =>
+            Assert.True(s.IsArchived)
         );
         Assert.All(
             await db
@@ -267,9 +265,8 @@ public sealed class LegacyBiOracleStatsSeedTests
         Assert.Equal(new[] { 375, 376, 377 }, Sources("GRD_KM_TRAVL"));
         Assert.Equal(new[] { 112, 113, 114, 115, 116, 117, 316, 317, 318, 319, 320, 321 }, Sources("AIR_SHRF_HRS"));
         Assert.Equal(new[] { 124, 125, 126, 127, 128, 129, 325, 326, 327, 328, 329, 330 }, Sources("GRD_SHRF_HRS"));
-        Assert.DoesNotContain(
-            MappingSet.Mappings,
-            m => m.SubCategoryMetricId is >= 408 and <= 413 or >= 418 and <= 427
+        Assert.DoesNotContain(MappingSet.Mappings, m =>
+            m.SubCategoryMetricId is >= 408 and <= 413 or >= 418 and <= 427
         );
         Assert.Equal(
             MappingSet.Mappings.Count,

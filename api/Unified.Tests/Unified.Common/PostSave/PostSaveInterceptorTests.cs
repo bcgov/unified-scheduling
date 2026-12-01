@@ -13,47 +13,37 @@ public sealed class PostSaveInterceptorTests
     public async Task SaveChangesAsync_DispatchesMatchingActionAfterPersistence(SaveAction action)
     {
         var calls = new List<string>();
-        var handler = new FakePostSaveHandler(
-            typeof(ExampleEntity),
-            action,
-            async (_, context, token) =>
-            {
-                var saved = (ExampleEntity)context.Entity;
-                Assert.Equal(action, context.Action);
-                Assert.Equal(TestContext.Current.CancellationToken, token);
-                Assert.NotEqual(0, saved.Id);
-                calls.Add("first-start");
-                await Task.Yield();
-                calls.Add("first-end");
-            }
-        );
+        var handler = new FakePostSaveHandler(typeof(ExampleEntity), action, async (_, context, token) =>
+        {
+            var saved = (ExampleEntity)context.Entity;
+            Assert.Equal(action, context.Action);
+            Assert.Equal(TestContext.Current.CancellationToken, token);
+            Assert.NotEqual(0, saved.Id);
+            calls.Add("first-start");
+            await Task.Yield();
+            calls.Add("first-end");
+        });
         SaveTestDbContext? db = null;
-        var second = new FakePostSaveHandler(
-            typeof(ExampleEntity),
-            action,
-            async (savedDb, context, token) =>
+        var second = new FakePostSaveHandler(typeof(ExampleEntity), action, async (savedDb, context, token) =>
+        {
+            Assert.Same(db, savedDb);
+            Assert.Equal(new[] { "first-start", "first-end" }, calls);
+            var persisted = await db!.Set<ExampleEntity>().AsNoTracking().SingleOrDefaultAsync(token);
+            if (action == SaveAction.Delete)
             {
-                Assert.Same(db, savedDb);
-                Assert.Equal(new[] { "first-start", "first-end" }, calls);
-                var persisted = await db!.Set<ExampleEntity>().AsNoTracking().SingleOrDefaultAsync(token);
-                if (action == SaveAction.Delete)
-                {
-                    Assert.Null(persisted);
-                    Assert.Equal(EntityState.Detached, db.Entry(context.Entity).State);
-                }
-                else
-                {
-                    Assert.Equal("Saved", persisted!.Value);
-                    Assert.Equal(EntityState.Unchanged, db.Entry(context.Entity).State);
-                }
-                calls.Add("second");
-                db.Add(new ExampleEntity { Value = "Related" });
+                Assert.Null(persisted);
+                Assert.Equal(EntityState.Detached, db.Entry(context.Entity).State);
             }
-        );
-        var other = new FakePostSaveHandler(
-            typeof(OtherEntity),
-            action,
-            (_, _, _) => throw new InvalidOperationException("Wrong entity type dispatched.")
+            else
+            {
+                Assert.Equal("Saved", persisted!.Value);
+                Assert.Equal(EntityState.Unchanged, db.Entry(context.Entity).State);
+            }
+            calls.Add("second");
+            db.Add(new ExampleEntity { Value = "Related" });
+        });
+        var other = new FakePostSaveHandler(typeof(OtherEntity), action, (_, _, _) =>
+            throw new InvalidOperationException("Wrong entity type dispatched.")
         );
         var otherAction = new FakePostSaveHandler(
             typeof(ExampleEntity),
@@ -104,15 +94,11 @@ public sealed class PostSaveInterceptorTests
     public async Task UnrelatedSave_DoesNotInvokeHandler()
     {
         var calls = 0;
-        var handler = new FakePostSaveHandler(
-            typeof(OtherEntity),
-            SaveAction.Create,
-            (_, _, _) =>
-            {
-                calls++;
-                return Task.CompletedTask;
-            }
-        );
+        var handler = new FakePostSaveHandler(typeof(OtherEntity), SaveAction.Create, (_, _, _) =>
+        {
+            calls++;
+            return Task.CompletedTask;
+        });
         var interceptor = new PostSaveInterceptor([handler], TimeProvider.System);
         await using var db = await CreateDbAsync(interceptor);
         db.Add(new ExampleEntity());
@@ -127,15 +113,11 @@ public sealed class PostSaveInterceptorTests
     public async Task SaveChangesWithoutAcceptingChanges_DoesNotRepersistOuterEntries()
     {
         var calls = 0;
-        var handler = new FakePostSaveHandler(
-            typeof(ExampleEntity),
-            SaveAction.Create,
-            (_, _, _) =>
-            {
-                calls++;
-                return Task.CompletedTask;
-            }
-        );
+        var handler = new FakePostSaveHandler(typeof(ExampleEntity), SaveAction.Create, (_, _, _) =>
+        {
+            calls++;
+            return Task.CompletedTask;
+        });
         var interceptor = new PostSaveInterceptor([handler], TimeProvider.System);
         await using var db = await CreateDbAsync(interceptor);
         db.Add(new ExampleEntity { Value = "Original" });
@@ -156,16 +138,12 @@ public sealed class PostSaveInterceptorTests
     public async Task HandlerUpdate_OnOriginalEntity_IsPersisted()
     {
         var calls = 0;
-        var handler = new FakePostSaveHandler(
-            typeof(ExampleEntity),
-            SaveAction.Create,
-            (_, context, _) =>
-            {
-                calls++;
-                ((ExampleEntity)context.Entity).Value = "Updated by handler";
-                return Task.CompletedTask;
-            }
-        );
+        var handler = new FakePostSaveHandler(typeof(ExampleEntity), SaveAction.Create, (_, context, _) =>
+        {
+            calls++;
+            ((ExampleEntity)context.Entity).Value = "Updated by handler";
+            return Task.CompletedTask;
+        });
         var interceptor = new PostSaveInterceptor([handler], TimeProvider.System);
         await using var db = await CreateDbAsync(interceptor);
         db.Add(new ExampleEntity { Value = "Original" });

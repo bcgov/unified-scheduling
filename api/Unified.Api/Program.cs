@@ -48,8 +48,8 @@ using Unified.UserManagement.Controllers;
 using SharedDataProtectionOptions = Unified.Infrastructure.Options.DataProtectionOptions;
 
 var builder = WebApplication.CreateBuilder(args);
-var hangfireOptions =
-    builder.Configuration.GetSection(HangfireOptions.SectionName).Get<HangfireOptions>() ?? new HangfireOptions();
+var hangfireOptions = builder.Configuration.GetSection(HangfireOptions.SectionName).Get<HangfireOptions>()
+    ?? new HangfireOptions();
 
 {
     // A bounded four-hour drain covers the long SS migration jobs without making shutdown
@@ -187,9 +187,8 @@ var hangfireOptions =
 
     builder.Services.AddCors(options =>
     {
-        options.AddPolicy(
-            "UnifiedCorsPolicy",
-            policy => policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader().AllowCredentials()
+        options.AddPolicy("UnifiedCorsPolicy", policy =>
+            policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader().AllowCredentials()
         );
     });
 
@@ -235,8 +234,7 @@ var app = builder.Build();
     // allowing automatic replacement keys to hide a deployment configuration error.
     foreach (var key in app.Services.GetRequiredService<IKeyManager>().GetAllKeys())
     {
-        _ =
-            key.CreateEncryptor()
+        _ = key.CreateEncryptor()
             ?? throw new InvalidOperationException("A persisted Data Protection key could not be initialized.");
     }
 

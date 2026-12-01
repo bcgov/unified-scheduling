@@ -374,17 +374,14 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
             )
             .ToList();
         Assert.Equal(expectedCount, conflicts.Count);
-        Assert.All(
-            conflicts,
-            conflict =>
-            {
-                var assignment = conflict.Entry.SourceModule == "scheduling" ? conflict.Entry : conflict.Overlaps;
-                Assert.Equal(At(10), assignment.Start);
-                Assert.Equal(At(12), assignment.End);
-                Assert.Equal(At(11), conflict.OverlapStart);
-                Assert.Equal(At(12), conflict.OverlapEnd);
-            }
-        );
+        Assert.All(conflicts, conflict =>
+        {
+            var assignment = conflict.Entry.SourceModule == "scheduling" ? conflict.Entry : conflict.Overlaps;
+            Assert.Equal(At(10), assignment.Start);
+            Assert.Equal(At(12), assignment.End);
+            Assert.Equal(At(11), conflict.OverlapStart);
+            Assert.Equal(At(12), conflict.OverlapEnd);
+        });
     }
 
     private static CalendarConflictQuery ConflictQuery() => new(At(0), At(23));
@@ -954,16 +951,13 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
         Assert.Equal("America/Vancouver", result.TimeZoneId);
         Assert.Equal(result.AssignmentEntryIds, entries.Select(entry => entry.Id));
         Assert.Equal(result.EventIds, entries.Select(entry => entry.EventId));
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Equal(20, entry.CategoryId);
-                Assert.Equal(21, entry.SubCategoryId);
-                Assert.Equal(7, entry.Capacity);
-                Assert.Equal("#123456", entry.Color);
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(20, entry.CategoryId);
+            Assert.Equal(21, entry.SubCategoryId);
+            Assert.Equal(7, entry.Capacity);
+            Assert.Equal("#123456", entry.Color);
+        });
     }
 
     [Fact]
@@ -1795,9 +1789,8 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
         Assert.Equal(eventCount, await _db.Events.CountAsync(TestContext.Current.CancellationToken));
         Assert.Equal(1, await _db.ShiftAssignmentEntries.CountAsync(TestContext.Current.CancellationToken));
         Assert.Equal(1, await _db.ShiftAssignmentEntryUsers.CountAsync(TestContext.Current.CancellationToken));
-        Assert.All(
-            _transactionIsolationRecorder.StartedIsolationLevels,
-            isolationLevel => Assert.Equal(IsolationLevel.Serializable, isolationLevel)
+        Assert.All(_transactionIsolationRecorder.StartedIsolationLevels, isolationLevel =>
+            Assert.Equal(IsolationLevel.Serializable, isolationLevel)
         );
         Assert.Equal(2, _transactionIsolationRecorder.StartedIsolationLevels.Count);
     }
@@ -2956,9 +2949,8 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
         Assert.Equal(3, links.Count);
         var loanOutDayLink = Assert.Single(links, link => link.ShiftEntry!.Event!.StartAtUtc == AtDay(2, 9));
         Assert.Equal([UserB], loanOutDayLink.Users.Select(user => user.UserId));
-        Assert.All(
-            links.Where(link => link.ShiftEntry!.Event!.StartAtUtc != AtDay(2, 9)),
-            link => Assert.Equal([UserA, UserB], link.Users.Select(user => user.UserId).Order().ToArray())
+        Assert.All(links.Where(link => link.ShiftEntry!.Event!.StartAtUtc != AtDay(2, 9)), link =>
+            Assert.Equal([UserA, UserB], link.Users.Select(user => user.UserId).Order().ToArray())
         );
     }
 
@@ -3281,9 +3273,8 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
             [UserB],
             Assert.Single(links, link => link.ShiftEntryId == retained.Id).Users.Select(user => user.UserId)
         );
-        Assert.All(
-            links.Where(link => link.ShiftEntryId != retained.Id),
-            link => Assert.Equal(new[] { UserA, UserB }, link.Users.Select(user => user.UserId).Order())
+        Assert.All(links.Where(link => link.ShiftEntryId != retained.Id), link =>
+            Assert.Equal(new[] { UserA, UserB }, link.Users.Select(user => user.UserId).Order())
         );
 
         var destination = await _db.ShiftEntries.SingleAsync(entry => entry.Event!.LocationId == 9, ct);
@@ -3879,19 +3870,15 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
                 )
                 .UserId
         );
-        var homeSecond = Assert.Single(
-            shifts,
-            entry =>
-                entry.Event!.LocationId == 5
-                && entry.Event.StartAtUtc == AtDay(2, 9)
-                && !entry.Event.ExceptionReasonCodes.Contains("IsAway")
+        var homeSecond = Assert.Single(shifts, entry =>
+            entry.Event!.LocationId == 5
+            && entry.Event.StartAtUtc == AtDay(2, 9)
+            && !entry.Event.ExceptionReasonCodes.Contains("IsAway")
         );
-        var homeThird = Assert.Single(
-            shifts,
-            entry =>
-                entry.Event!.LocationId == 5
-                && entry.Event.StartAtUtc == AtDay(3, 9)
-                && !entry.Event.ExceptionReasonCodes.Contains("IsAway")
+        var homeThird = Assert.Single(shifts, entry =>
+            entry.Event!.LocationId == 5
+            && entry.Event.StartAtUtc == AtDay(3, 9)
+            && !entry.Event.ExceptionReasonCodes.Contains("IsAway")
         );
         Assert.Equal(new[] { UserA, UserB, UserC }, homeSecond.Users.Select(user => user.UserId).Order());
         Assert.Equal(UserA, Assert.Single(await GetAwayUsersAsync(homeSecond)));
@@ -4119,13 +4106,10 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
                 .ToListAsync(cancellationToken)
         );
         Assert.Equal(new[] { UserA, UserB }, copied.Users.Select(user => user.UserId).Order());
-        Assert.All(
-            copied.Users,
-            user =>
-            {
-                Assert.DoesNotContain(user.Id, membershipIds);
-            }
-        );
+        Assert.All(copied.Users, user =>
+        {
+            Assert.DoesNotContain(user.Id, membershipIds);
+        });
         Assert.Null(copied.ShiftSeriesId);
         var untouched = await _db
             .ShiftEntries.Include(entry => entry.Users)
@@ -4200,9 +4184,8 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
         var source = Assert.Single(sourceEvents, eventEntity => eventEntity.StartAtUtc == AtDay(2, 9));
         Assert.True(source.IsException);
         Assert.Equal(new[] { "IsAway" }, source.ExceptionReasonCodes.Select(code => code.ToString()));
-        Assert.All(
-            sourceEvents.Where(eventEntity => eventEntity.Id != source.Id),
-            eventEntity => Assert.False(eventEntity.IsException)
+        Assert.All(sourceEvents.Where(eventEntity => eventEntity.Id != source.Id), eventEntity =>
+            Assert.False(eventEntity.IsException)
         );
     }
 
@@ -4303,17 +4286,13 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
             .Where(link => link.AssignmentEntry!.AssignmentSeriesId == assignment.Id)
             .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(5, sourceAssignmentLinks.Count);
-        Assert.All(
-            sourceAssignmentLinks,
-            link =>
-            {
-                var awayDate =
-                    link.ShiftEntry!.Event!.StartAtUtc == AtDay(2, 9)
-                    || link.ShiftEntry.Event.StartAtUtc == AtDay(4, 9);
-                Assert.Equal(awayDate ? 0 : 1, link.Users.Count);
-                Assert.Equal(awayDate, link.IsException);
-            }
-        );
+        Assert.All(sourceAssignmentLinks, link =>
+        {
+            var awayDate =
+                link.ShiftEntry!.Event!.StartAtUtc == AtDay(2, 9) || link.ShiftEntry.Event.StartAtUtc == AtDay(4, 9);
+            Assert.Equal(awayDate ? 0 : 1, link.Users.Count);
+            Assert.Equal(awayDate, link.IsException);
+        });
         Assert.Equal(
             5,
             await _db.AssignmentEntries.CountAsync(
@@ -4321,25 +4300,19 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
                 TestContext.Current.CancellationToken
             )
         );
-        Assert.All(
-            copiedSeries,
-            series =>
+        Assert.All(copiedSeries, series =>
+        {
+            Assert.NotEqual(sourceSeries.Id, series.Id);
+            var member = Assert.Single(series.Users);
+            Assert.Equal(UserA, member.UserId);
+            Assert.DoesNotContain(member.Id, sourceSeriesMembershipIds);
+            Assert.All(series.ShiftEntries, entry =>
             {
-                Assert.NotEqual(sourceSeries.Id, series.Id);
-                var member = Assert.Single(series.Users);
-                Assert.Equal(UserA, member.UserId);
-                Assert.DoesNotContain(member.Id, sourceSeriesMembershipIds);
-                Assert.All(
-                    series.ShiftEntries,
-                    entry =>
-                    {
-                        var user = Assert.Single(entry.Users);
-                        Assert.Equal(UserA, user.UserId);
-                        Assert.DoesNotContain(user.Id, sourceMembershipIds);
-                    }
-                );
-            }
-        );
+                var user = Assert.Single(entry.Users);
+                Assert.Equal(UserA, user.UserId);
+                Assert.DoesNotContain(user.Id, sourceMembershipIds);
+            });
+        });
         Assert.Equal(2, copiedSeries.Count);
         var copiedEntries = copiedSeries.SelectMany(series => series.ShiftEntries).ToList();
         Assert.Equal(
@@ -4764,15 +4737,12 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
             .Where(entry => entry.ShiftSeriesId == series.Id)
             .ToListAsync(ct);
         Assert.Equal(2, entries.Count);
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Equal(update.Title, entry.Event!.Title);
-                Assert.Equal(update.UserIds.Order(), entry.Users.Select(user => user.UserId).Order());
-                Assert.False(entry.Event.IsException);
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(update.Title, entry.Event!.Title);
+            Assert.Equal(update.UserIds.Order(), entry.Users.Select(user => user.UserId).Order());
+            Assert.False(entry.Event.IsException);
+        });
     }
 
     [Fact]
@@ -5229,14 +5199,11 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
         if (allowed)
         {
             Assert.Equal(recurring ? 2 : 1, entries.Count);
-            Assert.All(
-                entries,
-                entry =>
-                {
-                    Assert.Equal(9, entry.Event!.LocationId);
-                    Assert.Equal(userIds.Order(), entry.Users.Select(user => user.UserId).Order());
-                }
-            );
+            Assert.All(entries, entry =>
+            {
+                Assert.Equal(9, entry.Event!.LocationId);
+                Assert.Equal(userIds.Order(), entry.Users.Select(user => user.UserId).Order());
+            });
             if (recurring)
                 Assert.Equal(new[] { 2, 5 }, entries.Select(entry => entry.Event!.StartAtUtc.Day).Order());
         }
@@ -5487,9 +5454,8 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
                 scenario == "extend-covered" ? new[] { 2, 5, 9 } : new[] { 2, 5 },
                 after.Select(entry => entry.Event!.StartAtUtc.Day).Order()
             );
-            Assert.All(
-                after,
-                entry => Assert.Equal(update.UserIds.Order(), entry.Users.Select(user => user.UserId).Order())
+            Assert.All(after, entry =>
+                Assert.Equal(update.UserIds.Order(), entry.Users.Select(user => user.UserId).Order())
             );
         }
     }
@@ -5681,11 +5647,8 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
                 Options.Create(new CalendarDateTimeOptions { DefaultTimeZoneId = "UTC" }),
                 zones
             );
-            var availability = SchedulingLoanOutTestServices.CreateAvailability(
-                _db,
-                zones,
-                resolver,
-                () => _shiftService
+            var availability = SchedulingLoanOutTestServices.CreateAvailability(_db, zones, resolver, () =>
+                _shiftService
             );
             var markers = new ShiftLoanOutExceptionMarkerService(_db, availability, resolver);
             var failingTransfers = new LoanOutShiftTransferService(
@@ -6009,9 +5972,8 @@ public sealed class AssignmentSchedulingIntegrationTests : IAsyncLifetime
         Assert.Null(
             (await _db.CalendarConflictOverrides.SingleAsync(item => item.ResourceId == UserB, ct)).InvalidatedOn
         );
-        Assert.DoesNotContain(
-            await service.GetConflictsAsync(ConflictQuery(), ct),
-            conflict => conflict.ResourceId == UserA
+        Assert.DoesNotContain(await service.GetConflictsAsync(ConflictQuery(), ct), conflict =>
+            conflict.ResourceId == UserA
         );
         Assert.False(await _db.ShiftEntries.AnyAsync(entry => entry.Event!.LocationId == 9, ct));
 

@@ -231,20 +231,17 @@ public sealed class HolidayConflictParticipantProviderTests : IAsyncLifetime
             new[] { FirstEnabledUserId, SecondEnabledUserId },
             participants.Select(item => item.ResourceId).Order().ToArray()
         );
-        Assert.All(
-            participants,
-            participant =>
-            {
-                Assert.Equal("stat-holiday:CanadaDay:2026-07-01:America/Toronto", participant.EventId);
-                Assert.Equal("calendar", participant.SourceModule);
-                Assert.Equal("holiday", participant.EventTypeCode);
-                Assert.Equal("Canada Day", participant.Title);
-                Assert.Equal(new DateTimeOffset(2026, 7, 1, 4, 0, 0, TimeSpan.Zero), participant.Start);
-                Assert.Equal(new DateTimeOffset(2026, 7, 2, 4, 0, 0, TimeSpan.Zero), participant.End);
-                Assert.Equal("America/Toronto", participant.TimeZoneId);
-                Assert.Null(participant.SourceEntityId);
-            }
-        );
+        Assert.All(participants, participant =>
+        {
+            Assert.Equal("stat-holiday:CanadaDay:2026-07-01:America/Toronto", participant.EventId);
+            Assert.Equal("calendar", participant.SourceModule);
+            Assert.Equal("holiday", participant.EventTypeCode);
+            Assert.Equal("Canada Day", participant.Title);
+            Assert.Equal(new DateTimeOffset(2026, 7, 1, 4, 0, 0, TimeSpan.Zero), participant.Start);
+            Assert.Equal(new DateTimeOffset(2026, 7, 2, 4, 0, 0, TimeSpan.Zero), participant.End);
+            Assert.Equal("America/Toronto", participant.TimeZoneId);
+            Assert.Null(participant.SourceEntityId);
+        });
         Assert.DoesNotContain(participants, participant => participant.ResourceId == DisabledUserId);
     }
 

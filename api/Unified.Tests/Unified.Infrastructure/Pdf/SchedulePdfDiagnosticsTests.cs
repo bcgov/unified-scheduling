@@ -116,17 +116,14 @@ public sealed class SchedulePdfDiagnosticsTests
         Assert.Contains("NavigationStatus=200", summary);
         Assert.Contains("Status=401", string.Join('\n', logger.Entries.Select(entry => entry.Message)));
         Assert.Contains("request-failed", string.Join('\n', logger.Entries.Select(entry => entry.Message)));
-        Assert.All(
-            logger.Entries,
-            entry =>
-            {
-                Assert.DoesNotContain("Alice", entry.Message);
-                Assert.DoesNotContain("secret", entry.Message);
-                Assert.DoesNotContain("private schedule", entry.Message);
-                Assert.DoesNotContain("token=", entry.Message);
-                Assert.Contains(diagnostics.RenderId, entry.Message);
-            }
-        );
+        Assert.All(logger.Entries, entry =>
+        {
+            Assert.DoesNotContain("Alice", entry.Message);
+            Assert.DoesNotContain("secret", entry.Message);
+            Assert.DoesNotContain("private schedule", entry.Message);
+            Assert.DoesNotContain("token=", entry.Message);
+            Assert.Contains(diagnostics.RenderId, entry.Message);
+        });
         Assert.All(((StubProxy)(object)page).Handlers.Values, handler => Assert.Null(handler));
     }
 
@@ -378,15 +375,12 @@ public sealed class SchedulePdfDiagnosticsTests
 
         var host = new Uri(frontendBaseUrl).Host;
         Assert.Equal(2, added.Length);
-        Assert.All(
-            added,
-            cookie =>
-            {
-                Assert.Null(cookie.Url);
-                Assert.Equal(host, cookie.Domain);
-                Assert.Equal(expectedPath, cookie.Path);
-            }
-        );
+        Assert.All(added, cookie =>
+        {
+            Assert.Null(cookie.Url);
+            Assert.Equal(host, cookie.Domain);
+            Assert.Equal(expectedPath, cookie.Path);
+        });
     }
 
     private static IRequest Request(string url) =>

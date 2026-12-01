@@ -247,8 +247,7 @@ public sealed class SsMigrationExecutor(
             // Connection/provider errors before acquisition must not leak credentials either.
             throw new InvalidOperationException("SS migration failed. Verify migration state storage.");
         }
-        var run =
-            acquired
+        var run = acquired
             ?? throw new InvalidOperationException("SS job is paused, already running, or its lineage is not ready.");
         var session = new SsWriteSession(db, run);
         if (job == "Scheduling" && settings.PersistenceMode == MigrationPersistenceMode.PerRow)

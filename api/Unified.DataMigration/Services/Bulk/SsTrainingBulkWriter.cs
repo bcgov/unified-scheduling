@@ -408,11 +408,8 @@ public sealed class SsTrainingBulkWriter(UnifiedDbContext db, IOptions<AuditReco
                     new("rotating", "boolean", NpgsqlDbType.Boolean, x => x.Rotating),
                     new("validity", "integer", NpgsqlDbType.Integer, x => x.Mapping.Days),
                     new("notice", "integer", NpgsqlDbType.Integer, x => SsTrainingRules.AdvanceNoticeDays(x.Mapping)),
-                    new(
-                        "category",
-                        "integer",
-                        NpgsqlDbType.Integer,
-                        x => x.CategoryName is null ? x.CategoryId : categoryByName[x.CategoryName]
+                    new("category", "integer", NpgsqlDbType.Integer, x =>
+                        x.CategoryName is null ? x.CategoryId : categoryByName[x.CategoryName]
                     ),
                     new("ord", "integer", NpgsqlDbType.Integer, x => x.Order),
                 ],
@@ -951,310 +948,298 @@ public sealed class SsTrainingBulkWriter(UnifiedDbContext db, IOptions<AuditReco
             }
 
             foreach (var (_, row) in chunk)
-                Simulate(
-                    "SheriffTraining",
-                    row,
-                    () =>
+                Simulate("SheriffTraining", row, () =>
+                {
+                    // Training has no history date limit (same as SsTrainingWriter).
+                    var sourceUser = row.Guid("SheriffId")?.ToString() ?? throw new SsReject("MissingUser");
+                    if (!users.TryGetValue(sourceUser, out var sheriff))
+                        throw new SsReject("MissingSourceUser");
+                    records.TryGetValue(row.Id, out var record);
+                    var excused = SsTrainingRules.ExcludedExcused(sheriff, includeExcused);
+                    if (row.Date("ExpiryDate") is not null || excused)
                     {
-                        // Training has no history date limit (same as SsTrainingWriter).
-                        var sourceUser = row.Guid("SheriffId")?.ToString() ?? throw new SsReject("MissingUser");
-                        if (!users.TryGetValue(sourceUser, out var sheriff))
-                            throw new SsReject("MissingSourceUser");
-                        records.TryGetValue(row.Id, out var record);
-                        var excused = SsTrainingRules.ExcludedExcused(sheriff, includeExcused);
-                        if (row.Date("ExpiryDate") is not null || excused)
-                        {
-                            ledger.Outcome(
-                                "SheriffTraining",
-                                row.Id,
-                                "Excluded",
-                                SsTrainingRules.ExcludedHistoryReason(record is not null, excused)
-                            );
-                            return;
-                        }
-                        var dates = SsTrainingRules.MapHistoryTimes(
-                            row,
-                            SsTrainingRules.IsVancouverSheriff(row, vancouver)
+                        ledger.Outcome(
+                            "SheriffTraining",
+                            row.Id,
+                            "Excluded",
+                            SsTrainingRules.ExcludedHistoryReason(record is not null, excused)
                         );
-                        SsWriteSession.Timezone(row, false);
-                        var hash = SsTrainingRules.HistoryHash(row, sourceUser);
-                        var mapped = SsWriteSession.ProposalHash("SheriffTraining", row, hash);
-                        var changed = row.Date("UpdatedOn") ?? row.Date("CreatedOn");
-                        if (record is not null)
+                        return;
+                    }
+                    var dates = SsTrainingRules.MapHistoryTimes(
+                        row,
+                        SsTrainingRules.IsVancouverSheriff(row, vancouver)
+                    );
+                    SsWriteSession.Timezone(row, false);
+                    var hash = SsTrainingRules.HistoryHash(row, sourceUser);
+                    var mapped = SsWriteSession.ProposalHash("SheriffTraining", row, hash);
+                    var changed = row.Date("UpdatedOn") ?? row.Date("CreatedOn");
+                    if (record is not null)
+                    {
+                        if (record.PayloadHash == mapped)
                         {
-                            if (record.PayloadHash == mapped)
+                            if (record.SourceUpdatedAtUtc == changed)
                             {
-                                if (record.SourceUpdatedAtUtc == changed)
-                                {
-                                    ledger.Outcome("SheriffTraining", row.Id, "Migrated", "ExistingCrosswalk");
-                                    return;
-                                }
-                                stamps.Add((record, changed));
-                                ledger.Outcome("SheriffTraining", row.Id, "Migrated", "UnchangedMappedSource");
+                                ledger.Outcome("SheriffTraining", row.Id, "Migrated", "ExistingCrosswalk");
                                 return;
                             }
-                            if (record.CreatedByRunId is null)
-                                throw new SsReject("LinkedOnlyTargetCannotUpdate");
-                            if (latest.GetValueOrDefault(record.Id) is null)
-                                throw new SsReject("MissingOriginalTargetVersionProof");
-                            if (
-                                record.TargetType != "UserTraining"
-                                || !int.TryParse(record.TargetKey, CultureInfo.InvariantCulture, out var ownedId)
-                                || !byId.TryGetValue(ownedId, out var owned)
-                            )
-                                throw new SsReject("MissingCrosswalkTarget");
-                            // A target already rewritten in this chunk (alias rows) would be compared against a
-                            // stale pre-image; PerRow re-reads it. Abort the chunk rather than diverge.
-                            if (touched.Contains(ownedId))
-                                throw new InvalidOperationException(
-                                    "SS bulk owned target was written twice in one chunk."
-                                );
-                            // Same as PerRow (ReplaySkippingDriftAsync): a target edited in Unified since the
-                            // job last wrote it is skipped and left unchanged, never overwritten from SS.
-                            if (ownedBefore[record.TargetKey].Fingerprint != record.AfterHash)
-                            {
-                                if (TargetMatchesMapped(ownedBefore[record.TargetKey], row, sourceUser, dates))
-                                {
-                                    // Same crosswalk refresh as PerRow; no target write, mutation or alias refresh.
-                                    stamps.Add(
-                                        (
-                                            record with
-                                            {
-                                                PayloadHash = mapped,
-                                                AfterHash = ownedBefore[record.TargetKey].Fingerprint,
-                                            },
-                                            changed
-                                        )
-                                    );
-                                    adopted.Add(record.Id);
-                                    ledger.Outcome(
-                                        "SheriffTraining",
-                                        row.Id,
-                                        "Migrated",
-                                        SsWriteSession.TargetAlreadyMatchesMappedSourceReason
-                                    );
-                                    return;
-                                }
-                                ledger.Outcome("SheriffTraining", row.Id, "Excluded", "OwnedTargetDrift");
-                                return;
-                            }
-                            var resolvedUser = Guid.Parse(ResolveUser(sourceUser));
-                            var resolvedCourse = ResolveCourse(row);
-                            var rebind = owned.UserId != resolvedUser || owned.TrainingId != resolvedCourse;
-                            var version = owned.Version;
-                            string code;
-                            if (rebind)
-                            {
-                                version = SsTrainingRules.NextVersion(
-                                    pairs
-                                        .GetValueOrDefault((resolvedUser, resolvedCourse))
-                                        ?.Where(x => x.Id != owned.Id)
-                                        .Select(x => (int?)x.Version)
-                                        .Max()
-                                );
-                                code =
-                                    courseCodes.GetValueOrDefault(resolvedCourse)
-                                    ?? throw new RowFailure(nameof(InvalidOperationException));
-                            }
-                            else
-                                code = courseCodes[owned.TrainingId];
-                            var notes = SsTrainingRules.MappedNotes(row, code);
-                            if (owned.UserId != resolvedUser && !userState.ContainsKey(resolvedUser))
-                                throw new RowFailure(nameof(DbUpdateException));
-                            EnsureNotesFit(notes);
-                            // Same as PerRow: Unified times are kept unless the SS value changed (KeepTargetTimes).
-                            var kept = SsTrainingRules.KeepTargetTimes(
-                                row,
-                                dates,
-                                owned.AwardedOn,
-                                owned.EndingOn,
-                                (DateTimeOffset?)ownedBefore[record.TargetKey].PersistedValues["ExpiryDate"]
-                            );
-                            // Same as PerRow (PlanReorderAsync): changed SS dates that change the history's order
-                            // within its group re-place its version, or skip the whole update when a row that
-                            // would have to move is unowned/drifted (never a date change with a stale order).
-                            SsTrainingRules.HistoryPlacement? reorder = null;
-                            if (!rebind && (owned.AwardedOn != kept.Start || owned.EndingOn != kept.End))
-                            {
-                                var others = pairs[(owned.UserId, owned.TrainingId)]
-                                    .Where(x => x.Id != owned.Id)
-                                    .Select(x => new SsTrainingRules.HistorySlot(
-                                        x.Id,
-                                        x.Version,
-                                        x.AwardedOn,
-                                        x.EndingOn,
-                                        Legacy(x)
-                                    ))
-                                    .ToList();
-                                if (
-                                    SsTrainingRules.HistoryOrderChanged(
-                                        others,
-                                        row.Id,
-                                        owned.AwardedOn,
-                                        owned.EndingOn,
-                                        kept.Start,
-                                        kept.End
-                                    )
-                                )
-                                {
-                                    reorder = SsTrainingRules.PlaceHistory(
-                                        others,
-                                        row.Id,
-                                        kept.Start,
-                                        kept.End,
-                                        x => Block(x.Id)
-                                    );
-                                    if (reorder.Skip is { } blocked)
-                                    {
-                                        ledger.Outcome("SheriffTraining", row.Id, "Excluded", blocked);
-                                        return;
-                                    }
-                                }
-                            }
-                            touched.Add(ownedId);
-                            // An older backfill in this chunk already shifted it (same mutable state): keep the
-                            // staging sets disjoint so it is parked and moved once, with user, course and version.
-                            if (renumbered.Remove(ownedId))
-                                shiftedBeforeWrite.Add(ownedId);
-                            if (rebind)
-                            {
-                                pairs[(owned.UserId, owned.TrainingId)].Remove(owned);
-                                owned.UserId = resolvedUser;
-                                owned.TrainingId = resolvedCourse;
-                                owned.Version = version;
-                                Pair(pairs, resolvedUser, resolvedCourse).Add(owned);
-                            }
-                            if (reorder is not null)
-                            {
-                                // PerRow parks the updated row, then moves the newer owned run up one version.
-                                ShiftVersions(pairs[(owned.UserId, owned.TrainingId)], reorder.Shift);
-                                owned.Version = reorder.Version;
-                                reordered.Add(ownedId);
-                            }
-                            owned.EndingOn = kept.End;
-                            owned.AwardedOn = kept.Start;
-                            writes.Add(
-                                new(
-                                    owned,
-                                    row,
-                                    mapped,
-                                    kept.Start,
-                                    kept.End,
-                                    kept.Expiry,
-                                    notes,
-                                    SsTrainingRules.NoticeState(row),
-                                    record,
-                                    rebind || reorder is not null
-                                )
-                            );
-                            intents.Add(new("Update", writes.Count - 1));
-                            ledger.Update($"UserTraining:{record.TargetKey}");
-                            ledger.Outcome("SheriffTraining", row.Id, "Migrated", "OwnedMappedUpdate");
+                            stamps.Add((record, changed));
+                            ledger.Outcome("SheriffTraining", row.Id, "Migrated", "UnchangedMappedSource");
                             return;
                         }
-                        var userId = Guid.Parse(ResolveUser(sourceUser));
-                        var courseId = ResolveCourse(row);
-                        var courseCode =
-                            courseCodes.GetValueOrDefault(courseId)
-                            ?? throw new RowFailure(nameof(InvalidOperationException));
-                        var mappedNotes = SsTrainingRules.MappedNotes(row, courseCode);
-                        var histories = pairs.GetValueOrDefault((userId, courseId)) ?? [];
-                        // Same first-run order as PerRow: an older backfilled history never takes the top version.
-                        var placement = SsTrainingRules.PlaceHistory(
-                            [
-                                .. histories.Select(x => new SsTrainingRules.HistorySlot(
+                        if (record.CreatedByRunId is null)
+                            throw new SsReject("LinkedOnlyTargetCannotUpdate");
+                        if (latest.GetValueOrDefault(record.Id) is null)
+                            throw new SsReject("MissingOriginalTargetVersionProof");
+                        if (
+                            record.TargetType != "UserTraining"
+                            || !int.TryParse(record.TargetKey, CultureInfo.InvariantCulture, out var ownedId)
+                            || !byId.TryGetValue(ownedId, out var owned)
+                        )
+                            throw new SsReject("MissingCrosswalkTarget");
+                        // A target already rewritten in this chunk (alias rows) would be compared against a
+                        // stale pre-image; PerRow re-reads it. Abort the chunk rather than diverge.
+                        if (touched.Contains(ownedId))
+                            throw new InvalidOperationException("SS bulk owned target was written twice in one chunk.");
+                        // Same as PerRow (ReplaySkippingDriftAsync): a target edited in Unified since the
+                        // job last wrote it is skipped and left unchanged, never overwritten from SS.
+                        if (ownedBefore[record.TargetKey].Fingerprint != record.AfterHash)
+                        {
+                            if (TargetMatchesMapped(ownedBefore[record.TargetKey], row, sourceUser, dates))
+                            {
+                                // Same crosswalk refresh as PerRow; no target write, mutation or alias refresh.
+                                stamps.Add(
+                                    (
+                                        record with
+                                        {
+                                            PayloadHash = mapped,
+                                            AfterHash = ownedBefore[record.TargetKey].Fingerprint,
+                                        },
+                                        changed
+                                    )
+                                );
+                                adopted.Add(record.Id);
+                                ledger.Outcome(
+                                    "SheriffTraining",
+                                    row.Id,
+                                    "Migrated",
+                                    SsWriteSession.TargetAlreadyMatchesMappedSourceReason
+                                );
+                                return;
+                            }
+                            ledger.Outcome("SheriffTraining", row.Id, "Excluded", "OwnedTargetDrift");
+                            return;
+                        }
+                        var resolvedUser = Guid.Parse(ResolveUser(sourceUser));
+                        var resolvedCourse = ResolveCourse(row);
+                        var rebind = owned.UserId != resolvedUser || owned.TrainingId != resolvedCourse;
+                        var version = owned.Version;
+                        string code;
+                        if (rebind)
+                        {
+                            version = SsTrainingRules.NextVersion(
+                                pairs
+                                    .GetValueOrDefault((resolvedUser, resolvedCourse))
+                                    ?.Where(x => x.Id != owned.Id)
+                                    .Select(x => (int?)x.Version)
+                                    .Max()
+                            );
+                            code = courseCodes.GetValueOrDefault(resolvedCourse)
+                                ?? throw new RowFailure(nameof(InvalidOperationException));
+                        }
+                        else
+                            code = courseCodes[owned.TrainingId];
+                        var notes = SsTrainingRules.MappedNotes(row, code);
+                        if (owned.UserId != resolvedUser && !userState.ContainsKey(resolvedUser))
+                            throw new RowFailure(nameof(DbUpdateException));
+                        EnsureNotesFit(notes);
+                        // Same as PerRow: Unified times are kept unless the SS value changed (KeepTargetTimes).
+                        var kept = SsTrainingRules.KeepTargetTimes(
+                            row,
+                            dates,
+                            owned.AwardedOn,
+                            owned.EndingOn,
+                            (DateTimeOffset?)ownedBefore[record.TargetKey].PersistedValues["ExpiryDate"]
+                        );
+                        // Same as PerRow (PlanReorderAsync): changed SS dates that change the history's order
+                        // within its group re-place its version, or skip the whole update when a row that
+                        // would have to move is unowned/drifted (never a date change with a stale order).
+                        SsTrainingRules.HistoryPlacement? reorder = null;
+                        if (!rebind && (owned.AwardedOn != kept.Start || owned.EndingOn != kept.End))
+                        {
+                            var others = pairs[(owned.UserId, owned.TrainingId)]
+                                .Where(x => x.Id != owned.Id)
+                                .Select(x => new SsTrainingRules.HistorySlot(
                                     x.Id,
                                     x.Version,
                                     x.AwardedOn,
                                     x.EndingOn,
                                     Legacy(x)
-                                )),
-                            ],
-                            row.Id,
-                            dates.Start,
-                            dates.End,
-                            x => Block(x.Id)
-                        );
-                        if (placement.Skip is { } skip)
-                        {
-                            ledger.Outcome("SheriffTraining", row.Id, "Excluded", skip);
-                            return;
-                        }
-                        int? composeProfile = null;
-                        if (SsTrainingRules.IsCarbineHistory(courseCode, row.Int("TrainingTypeId"), shortenedCarbine))
-                        {
-                            if (!userState.TryGetValue(userId, out var state))
-                                throw new RowFailure(nameof(InvalidOperationException));
-                            if (state.Profile is null)
+                                ))
+                                .ToList();
+                            if (
+                                SsTrainingRules.HistoryOrderChanged(
+                                    others,
+                                    row.Id,
+                                    owned.AwardedOn,
+                                    owned.EndingOn,
+                                    kept.Start,
+                                    kept.End
+                                )
+                            )
                             {
-                                if (profiles.Count != 1)
-                                    throw new SsReject("MissingActiveCarbineProfile");
-                                var owners = userRecordsBySource.GetValueOrDefault(sourceUser) ?? [];
-                                if (owners.Count != 1 || owners.Any(x => x.CreatedByRunId is null))
-                                    throw new SsReject("CompositionRequiresOwnedTargets");
-                                foreach (var owner in owners)
+                                reorder = SsTrainingRules.PlaceHistory(others, row.Id, kept.Start, kept.End, x =>
+                                    Block(x.Id)
+                                );
+                                if (reorder.Skip is { } blocked)
                                 {
-                                    var target = Guid.Parse(owner.TargetKey);
-                                    if (!userState.TryGetValue(target, out var targetState))
-                                        throw new SsReject("MissingCrosswalkTarget");
-                                    var prior = latest.GetValueOrDefault(owner.Id);
-                                    if (
-                                        prior is null
-                                        || targetState.Version != prior
-                                        || !usersBefore.TryGetValue(owner.TargetKey, out var image)
-                                        || image.Version != prior
-                                        || image.Fingerprint != owner.AfterHash
-                                    )
-                                        throw new SsReject("OwnedTargetDrift");
+                                    ledger.Outcome("SheriffTraining", row.Id, "Excluded", blocked);
+                                    return;
                                 }
-                                composeProfile = profiles[0];
                             }
                         }
-                        else if (!userState.ContainsKey(userId))
-                            throw new RowFailure(nameof(DbUpdateException));
-                        EnsureNotesFit(mappedNotes);
-                        var older = histories.Any(x => x.EndingOn > dates.End);
-                        ShiftVersions(histories, placement.Shift);
-                        if (composeProfile is { } profile)
+                        touched.Add(ownedId);
+                        // An older backfill in this chunk already shifted it (same mutable state): keep the
+                        // staging sets disjoint so it is parked and moved once, with user, course and version.
+                        if (renumbered.Remove(ownedId))
+                            shiftedBeforeWrite.Add(ownedId);
+                        if (rebind)
                         {
-                            userState[userId] = (profile, userState[userId].Version);
-                            composes.Add((userId, profile));
-                            intents.Add(new("Compose", composes.Count - 1));
+                            pairs[(owned.UserId, owned.TrainingId)].Remove(owned);
+                            owned.UserId = resolvedUser;
+                            owned.TrainingId = resolvedCourse;
+                            owned.Version = version;
+                            Pair(pairs, resolvedUser, resolvedCourse).Add(owned);
                         }
-                        var created = new Ut
+                        if (reorder is not null)
                         {
-                            Id = nextTemp--,
-                            UserId = userId,
-                            TrainingId = courseId,
-                            Version = placement.Version,
-                            EndingOn = dates.End,
-                            AwardedOn = dates.Start,
-                        };
-                        newLegacy[created.Id] = row.Id;
-                        Pair(pairs, userId, courseId).Add(created);
+                            // PerRow parks the updated row, then moves the newer owned run up one version.
+                            ShiftVersions(pairs[(owned.UserId, owned.TrainingId)], reorder.Shift);
+                            owned.Version = reorder.Version;
+                            reordered.Add(ownedId);
+                        }
+                        owned.EndingOn = kept.End;
+                        owned.AwardedOn = kept.Start;
                         writes.Add(
                             new(
-                                created,
+                                owned,
                                 row,
                                 mapped,
-                                dates.Start,
-                                dates.End,
-                                dates.Expiry,
-                                mappedNotes,
+                                kept.Start,
+                                kept.End,
+                                kept.Expiry,
+                                notes,
                                 SsTrainingRules.NoticeState(row),
-                                null,
-                                false
+                                record,
+                                rebind || reorder is not null
                             )
                         );
-                        intents.Add(new("Insert", writes.Count - 1));
-                        ledger.Outcome(
-                            "SheriffTraining",
-                            row.Id,
-                            "MigratedWithDifference",
-                            SsTrainingRules.HistoryLinkReason(row, older)
-                        );
+                        intents.Add(new("Update", writes.Count - 1));
+                        ledger.Update($"UserTraining:{record.TargetKey}");
+                        ledger.Outcome("SheriffTraining", row.Id, "Migrated", "OwnedMappedUpdate");
+                        return;
                     }
-                );
+                    var userId = Guid.Parse(ResolveUser(sourceUser));
+                    var courseId = ResolveCourse(row);
+                    var courseCode = courseCodes.GetValueOrDefault(courseId)
+                        ?? throw new RowFailure(nameof(InvalidOperationException));
+                    var mappedNotes = SsTrainingRules.MappedNotes(row, courseCode);
+                    var histories = pairs.GetValueOrDefault((userId, courseId)) ?? [];
+                    // Same first-run order as PerRow: an older backfilled history never takes the top version.
+                    var placement = SsTrainingRules.PlaceHistory(
+                        [
+                            .. histories.Select(x => new SsTrainingRules.HistorySlot(
+                                x.Id,
+                                x.Version,
+                                x.AwardedOn,
+                                x.EndingOn,
+                                Legacy(x)
+                            )),
+                        ],
+                        row.Id,
+                        dates.Start,
+                        dates.End,
+                        x => Block(x.Id)
+                    );
+                    if (placement.Skip is { } skip)
+                    {
+                        ledger.Outcome("SheriffTraining", row.Id, "Excluded", skip);
+                        return;
+                    }
+                    int? composeProfile = null;
+                    if (SsTrainingRules.IsCarbineHistory(courseCode, row.Int("TrainingTypeId"), shortenedCarbine))
+                    {
+                        if (!userState.TryGetValue(userId, out var state))
+                            throw new RowFailure(nameof(InvalidOperationException));
+                        if (state.Profile is null)
+                        {
+                            if (profiles.Count != 1)
+                                throw new SsReject("MissingActiveCarbineProfile");
+                            var owners = userRecordsBySource.GetValueOrDefault(sourceUser) ?? [];
+                            if (owners.Count != 1 || owners.Any(x => x.CreatedByRunId is null))
+                                throw new SsReject("CompositionRequiresOwnedTargets");
+                            foreach (var owner in owners)
+                            {
+                                var target = Guid.Parse(owner.TargetKey);
+                                if (!userState.TryGetValue(target, out var targetState))
+                                    throw new SsReject("MissingCrosswalkTarget");
+                                var prior = latest.GetValueOrDefault(owner.Id);
+                                if (
+                                    prior is null
+                                    || targetState.Version != prior
+                                    || !usersBefore.TryGetValue(owner.TargetKey, out var image)
+                                    || image.Version != prior
+                                    || image.Fingerprint != owner.AfterHash
+                                )
+                                    throw new SsReject("OwnedTargetDrift");
+                            }
+                            composeProfile = profiles[0];
+                        }
+                    }
+                    else if (!userState.ContainsKey(userId))
+                        throw new RowFailure(nameof(DbUpdateException));
+                    EnsureNotesFit(mappedNotes);
+                    var older = histories.Any(x => x.EndingOn > dates.End);
+                    ShiftVersions(histories, placement.Shift);
+                    if (composeProfile is { } profile)
+                    {
+                        userState[userId] = (profile, userState[userId].Version);
+                        composes.Add((userId, profile));
+                        intents.Add(new("Compose", composes.Count - 1));
+                    }
+                    var created = new Ut
+                    {
+                        Id = nextTemp--,
+                        UserId = userId,
+                        TrainingId = courseId,
+                        Version = placement.Version,
+                        EndingOn = dates.End,
+                        AwardedOn = dates.Start,
+                    };
+                    newLegacy[created.Id] = row.Id;
+                    Pair(pairs, userId, courseId).Add(created);
+                    writes.Add(
+                        new(
+                            created,
+                            row,
+                            mapped,
+                            dates.Start,
+                            dates.End,
+                            dates.Expiry,
+                            mappedNotes,
+                            SsTrainingRules.NoticeState(row),
+                            null,
+                            false
+                        )
+                    );
+                    intents.Add(new("Insert", writes.Count - 1));
+                    ledger.Outcome(
+                        "SheriffTraining",
+                        row.Id,
+                        "MigratedWithDifference",
+                        SsTrainingRules.HistoryLinkReason(row, older)
+                    );
+                });
 
             await PersistHistoriesAsync(
                 connection,
@@ -1312,14 +1297,8 @@ public sealed class SsTrainingBulkWriter(UnifiedDbContext db, IOptions<AuditReco
                 new("expiry", "timestamptz", NpgsqlDbType.TimestampTz, x => x.ExpiryDate),
                 new("notes", "text", NpgsqlDbType.Text, x => x.Notes),
                 new("notice", "text", NpgsqlDbType.Text, x => x.NoticeState),
-                new(
-                    "rebind",
-                    "boolean",
-                    NpgsqlDbType.Boolean,
-                    x =>
-                        x.VersionChanged
-                        || shiftedWrites.Contains(x.State.Id)
-                        || shiftedBeforeWrite.Contains(x.State.Id)
+                new("rebind", "boolean", NpgsqlDbType.Boolean, x =>
+                    x.VersionChanged || shiftedWrites.Contains(x.State.Id) || shiftedBeforeWrite.Contains(x.State.Id)
                 ),
             };
             var renumberColumns = new SsBulkColumn<Ut>[]
@@ -1544,8 +1523,7 @@ public sealed class SsTrainingBulkWriter(UnifiedDbContext db, IOptions<AuditReco
                     var key = Key(intent.Index);
                     var image = historyAfter[key];
                     var linked = aliases.Where(x => x.TargetType == "UserTraining" && x.TargetKey == key).ToList();
-                    var owner =
-                        linked.FirstOrDefault(x => x.CreatedByRunId is not null)
+                    var owner = linked.FirstOrDefault(x => x.CreatedByRunId is not null)
                         ?? throw new InvalidOperationException("SS bulk renumbered training target is not owned.");
                     recordUpdates[owner.Id] = recordUpdates.TryGetValue(owner.Id, out var ownerPrior)
                         ? ownerPrior with

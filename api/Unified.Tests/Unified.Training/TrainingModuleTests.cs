@@ -65,11 +65,9 @@ public sealed class TrainingModuleTests
         AssertContainsScopedSelfRegistration<TrainingCalendarEventsRequestValidator>(services);
         AssertContainsScopedSelfRegistration<TrainingCalendarEventService>(services);
         Assert.Contains("api/training/user-trainings", userTrainingRoutes);
-        Assert.Contains(
-            actionProvider.ActionDescriptors.Items.OfType<ControllerActionDescriptor>(),
-            action =>
-                action.ControllerTypeInfo.AsType() == typeof(TrainingCalendarController)
-                && action.AttributeRouteInfo?.Template?.TrimStart('/') == "api/training/calendar/events"
+        Assert.Contains(actionProvider.ActionDescriptors.Items.OfType<ControllerActionDescriptor>(), action =>
+            action.ControllerTypeInfo.AsType() == typeof(TrainingCalendarController)
+            && action.AttributeRouteInfo?.Template?.TrimStart('/') == "api/training/calendar/events"
         );
     }
 
@@ -87,28 +85,23 @@ public sealed class TrainingModuleTests
 
         // Assert
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(IUserTrainingService));
-        Assert.DoesNotContain(
-            services,
-            descriptor => descriptor.ServiceType == typeof(IUserTrainingExpiryNotificationService)
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(IUserTrainingExpiryNotificationService)
         );
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(IRecurringJob));
-        Assert.DoesNotContain(
-            services,
-            descriptor => descriptor.ServiceType == typeof(IEntitySideEffect<UserCreatedSignal>)
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(IEntitySideEffect<UserCreatedSignal>)
         );
-        Assert.DoesNotContain(
-            services,
-            descriptor => descriptor.ServiceType == typeof(AssignMandatoryTrainingOnUserCreationHandler)
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(AssignMandatoryTrainingOnUserCreationHandler)
         );
         Assert.Empty(userTrainingActions);
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(TrainingCalendarEventService));
-        Assert.DoesNotContain(
-            services,
-            descriptor => descriptor.ServiceType == typeof(TrainingCalendarEventsRequestValidator)
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(TrainingCalendarEventsRequestValidator)
         );
-        Assert.DoesNotContain(
-            actionProvider.ActionDescriptors.Items.OfType<ControllerActionDescriptor>(),
-            action => action.ControllerTypeInfo.AsType() == typeof(TrainingCalendarController)
+        Assert.DoesNotContain(actionProvider.ActionDescriptors.Items.OfType<ControllerActionDescriptor>(), action =>
+            action.ControllerTypeInfo.AsType() == typeof(TrainingCalendarController)
         );
     }
 
@@ -183,24 +176,20 @@ public sealed class TrainingModuleTests
         where TService : class
         where TImplementation : class, TService
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TImplementation)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TImplementation)
         );
     }
 
     private static void AssertContainsScopedSelfRegistration<TService>(IServiceCollection services)
         where TService : class
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TService)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TService)
         );
     }
 

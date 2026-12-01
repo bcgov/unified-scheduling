@@ -62,9 +62,8 @@ internal sealed class SsSchedulingSim : ISsSessionBackend, ISsSchedulingStore, I
         StringComparer.Ordinal
     )
     {
-        ["CK_AssignmentDefinitions_DefaultCapacityAtLeastOne"] = (
-            "\"DefaultCapacity\" >= 1",
-            x => ((AssignmentDefinition)x).DefaultCapacity >= 1
+        ["CK_AssignmentDefinitions_DefaultCapacityAtLeastOne"] = ("\"DefaultCapacity\" >= 1", x =>
+            ((AssignmentDefinition)x).DefaultCapacity >= 1
         ),
         ["CK_AssignmentDefinitions_DefaultEndAfterStart"] = (
             "\"DefaultStartTime\" IS NULL OR \"DefaultEndTime\" IS NULL OR \"DefaultEndTime\" > \"DefaultStartTime\"",
@@ -81,13 +80,11 @@ internal sealed class SsSchedulingSim : ISsSessionBackend, ISsSchedulingStore, I
         ),
         ["CK_AssignmentEntries_CapacityNonNegative"] = ("\"Capacity\" >= 0", x => ((AssignmentEntry)x).Capacity >= 0),
         ["CK_AssignmentSeries_CapacityNonNegative"] = ("\"Capacity\" >= 0", x => ((AssignmentSeries)x).Capacity >= 0),
-        ["CK_Events_EndAfterStart"] = (
-            "\"EndAtUtc\" IS NULL OR \"EndAtUtc\" > \"StartAtUtc\"",
-            x => ((Event)x).EndAtUtc is not { } end || end > ((Event)x).StartAtUtc
+        ["CK_Events_EndAfterStart"] = ("\"EndAtUtc\" IS NULL OR \"EndAtUtc\" > \"StartAtUtc\"", x =>
+            ((Event)x).EndAtUtc is not { } end || end > ((Event)x).StartAtUtc
         ),
-        ["CK_EventSeries_EndAfterStart"] = (
-            "\"EndAtUtc\" IS NULL OR \"EndAtUtc\" > \"StartAtUtc\"",
-            x => ((EventSeries)x).EndAtUtc is not { } end || end > ((EventSeries)x).StartAtUtc
+        ["CK_EventSeries_EndAfterStart"] = ("\"EndAtUtc\" IS NULL OR \"EndAtUtc\" > \"StartAtUtc\"", x =>
+            ((EventSeries)x).EndAtUtc is not { } end || end > ((EventSeries)x).StartAtUtc
         ),
     };
 
@@ -354,42 +351,35 @@ internal sealed class SsSchedulingSim : ISsSessionBackend, ISsSchedulingStore, I
             table.Indexes.Add(index);
             return index;
         }
-        recordByLegacy = Add(
-            Records,
-            x => x is DataMigrationRecord { Source: "SS" } r ? (r.EntityType, r.LegacyId) : null
+        recordByLegacy = Add(Records, x =>
+            x is DataMigrationRecord { Source: "SS" } r ? (r.EntityType, r.LegacyId) : null
         );
-        recordByTarget = Add(
-            Records,
-            x => x is DataMigrationRecord { Source: "SS" } r ? (r.TargetType, r.TargetKey) : null
+        recordByTarget = Add(Records, x =>
+            x is DataMigrationRecord { Source: "SS" } r ? (r.TargetType, r.TargetKey) : null
         );
-        recordByEntityTarget = Add(
-            Records,
-            x => x is DataMigrationRecord { Source: "SS" } r ? (r.EntityType, r.TargetKey) : null
+        recordByEntityTarget = Add(Records, x =>
+            x is DataMigrationRecord { Source: "SS" } r ? (r.EntityType, r.TargetKey) : null
         );
         recordByType = Add(Records, x => x is DataMigrationRecord { Source: "SS" } r ? r.EntityType : null);
         shiftUserByUser = Add(tables[typeof(ShiftEntryUser)], x => ((ShiftEntryUser)x).UserId);
         shiftUserByShift = Add(tables[typeof(ShiftEntryUser)], x => ((ShiftEntryUser)x).ShiftEntryId);
-        linkByPair = Add(
-            tables[typeof(ShiftAssignmentEntry)],
-            x => (((ShiftAssignmentEntry)x).ShiftEntryId, ((ShiftAssignmentEntry)x).AssignmentEntryId)
+        linkByPair = Add(tables[typeof(ShiftAssignmentEntry)], x =>
+            (((ShiftAssignmentEntry)x).ShiftEntryId, ((ShiftAssignmentEntry)x).AssignmentEntryId)
         );
         linkByEntry = Add(tables[typeof(ShiftAssignmentEntry)], x => ((ShiftAssignmentEntry)x).AssignmentEntryId);
         linkByShift = Add(tables[typeof(ShiftAssignmentEntry)], x => ((ShiftAssignmentEntry)x).ShiftEntryId);
-        linkUserByLink = Add(
-            tables[typeof(ShiftAssignmentEntryUser)],
-            x => ((ShiftAssignmentEntryUser)x).ShiftAssignmentEntryId
+        linkUserByLink = Add(tables[typeof(ShiftAssignmentEntryUser)], x =>
+            ((ShiftAssignmentEntryUser)x).ShiftAssignmentEntryId
         );
         linkUserByUser = Add(tables[typeof(ShiftAssignmentEntryUser)], x => ((ShiftAssignmentEntryUser)x).UserId);
         entryByDefinition = Add(tables[typeof(AssignmentEntry)], x => ((AssignmentEntry)x).AssignmentDefinitionId);
         entryBySeries = Add(tables[typeof(AssignmentEntry)], x => ((AssignmentEntry)x).AssignmentSeriesId);
         seriesByDefinition = Add(tables[typeof(AssignmentSeries)], x => ((AssignmentSeries)x).AssignmentDefinitionId);
-        definitionByName = Add(
-            tables[typeof(AssignmentDefinition)],
-            x => (((AssignmentDefinition)x).LocationId, ((AssignmentDefinition)x).NormalizedName)
+        definitionByName = Add(tables[typeof(AssignmentDefinition)], x =>
+            (((AssignmentDefinition)x).LocationId, ((AssignmentDefinition)x).NormalizedName)
         );
-        roomByCode = Add(
-            tables[typeof(CourtRoom)],
-            x => (((CourtRoom)x).Room, ((CourtRoom)x).LocationId ?? (object)DBNull.Value)
+        roomByCode = Add(tables[typeof(CourtRoom)], x =>
+            (((CourtRoom)x).Room, ((CourtRoom)x).LocationId ?? (object)DBNull.Value)
         );
         shiftByEvent = Add(tables[typeof(ShiftEntry)], x => ((ShiftEntry)x).EventId);
         assignmentByEvent = Add(tables[typeof(AssignmentEntry)], x => ((AssignmentEntry)x).EventId);
@@ -487,12 +477,11 @@ internal sealed class SsSchedulingSim : ISsSessionBackend, ISsSchedulingStore, I
                 .ToListAsync(ct)
         )
             versionedRecords.Add(id);
-        runSequence =
-            await db
-                .DataMigrationMutations.AsNoTracking()
-                .Where(x => x.RunId == run.Id)
-                .Select(x => (long?)x.Sequence)
-                .MaxAsync(ct)
+        runSequence = await db
+            .DataMigrationMutations.AsNoTracking()
+            .Where(x => x.RunId == run.Id)
+            .Select(x => (long?)x.Sequence)
+            .MaxAsync(ct)
             ?? 0;
         // Foreign keys to tables the simulation does not model: existing principal keys.
         var connection = SsBulkStaging.Connection(db);
@@ -1341,8 +1330,7 @@ internal sealed class SsSchedulingSim : ISsSessionBackend, ISsSchedulingStore, I
 
     private (Table Table, object Key) Target(string targetType, object targetId)
     {
-        var metadata =
-            ctx.Model.GetEntityTypes().SingleOrDefault(x => x.ClrType.Name == targetType)
+        var metadata = ctx.Model.GetEntityTypes().SingleOrDefault(x => x.ClrType.Name == targetType)
             ?? throw new SsReject("UnknownTargetType");
         if (!tables.TryGetValue(metadata.ClrType, out var table) || table.Meta.ClrType == typeof(DataMigrationRecord))
             throw new SsBulkRefusal($"UnmodelledTarget:{targetType}");
@@ -1886,11 +1874,8 @@ internal sealed class SsSchedulingSim : ISsSessionBackend, ISsSchedulingStore, I
         var columns = table
             .Columns.Select(
                 (x, i) =>
-                    new SsBulkColumn<object>(
-                        $"c{i}",
-                        x.Property.GetColumnType(),
-                        x.DbType,
-                        row => ProviderValue(x, row)
+                    new SsBulkColumn<object>($"c{i}", x.Property.GetColumnType(), x.DbType, row =>
+                        ProviderValue(x, row)
                     )
             )
             .ToArray();

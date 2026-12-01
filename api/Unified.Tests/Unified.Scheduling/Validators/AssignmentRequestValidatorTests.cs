@@ -45,10 +45,8 @@ public sealed class AssignmentRequestValidatorTests
             new AssignmentEntryUpdateRequestValidator().ValidateAsync(CreateEntryUpdateRequest(-1), cancellationToken)
         );
 
-        Assert.All(
-            results,
-            result =>
-                Assert.Contains(result.Errors, error => error.PropertyName == nameof(AssignmentEntryRequest.Capacity))
+        Assert.All(results, result =>
+            Assert.Contains(result.Errors, error => error.PropertyName == nameof(AssignmentEntryRequest.Capacity))
         );
     }
 

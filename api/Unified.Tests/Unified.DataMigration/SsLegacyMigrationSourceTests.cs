@@ -432,9 +432,8 @@ public sealed class SsLegacyMigrationSourceTests
         {
             Track();
             Assert.Contains("readonly", connection.Stages);
-            var table = Assert.Single(
-                connection.Schemas.Keys,
-                table => CommandText.Contains($"FROM \"public\".\"{table}\" LIMIT 0", StringComparison.Ordinal)
+            var table = Assert.Single(connection.Schemas.Keys, table =>
+                CommandText.Contains($"FROM \"public\".\"{table}\" LIMIT 0", StringComparison.Ordinal)
             );
             connection.Visit(table);
             return new FakeSchemaReader(connection, connection.Schemas[table]);

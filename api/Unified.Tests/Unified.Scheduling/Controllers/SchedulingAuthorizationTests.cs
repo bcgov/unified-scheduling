@@ -60,14 +60,11 @@ public sealed class SchedulingAuthorizationTests
             .ToList();
 
         Assert.Equal(6, mutationMethods.Count);
-        Assert.All(
-            mutationMethods,
-            method =>
-            {
-                var authorize = Assert.Single(method.GetCustomAttributes<AuthorizeAttribute>());
-                Assert.Equal(SchedulingPolicies.AssignmentsAssign, authorize.Policy);
-            }
-        );
+        Assert.All(mutationMethods, method =>
+        {
+            var authorize = Assert.Single(method.GetCustomAttributes<AuthorizeAttribute>());
+            Assert.Equal(SchedulingPolicies.AssignmentsAssign, authorize.Policy);
+        });
     }
 
     [Fact]

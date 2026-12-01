@@ -43,15 +43,12 @@ public static class ChesEmailServiceCollectionExtensions
                 }
             )
             .AddHttpMessageHandler<ChesAuthenticationHandler>()
-            .AddResilienceHandler(
-                "ches-api",
-                builder =>
-                {
-                    var retryOptions = CreateRetryOptions();
-                    retryOptions.DisableForUnsafeHttpMethods();
-                    builder.AddRetry(retryOptions).AddTimeout(timeout);
-                }
-            );
+            .AddResilienceHandler("ches-api", builder =>
+            {
+                var retryOptions = CreateRetryOptions();
+                retryOptions.DisableForUnsafeHttpMethods();
+                builder.AddRetry(retryOptions).AddTimeout(timeout);
+            });
 
         services.AddTransient<IEmailService, ChesEmailService>();
 

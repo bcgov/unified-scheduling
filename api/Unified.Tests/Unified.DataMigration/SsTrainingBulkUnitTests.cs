@@ -143,9 +143,8 @@ public sealed class SsTrainingBulkUnitTests
         );
 
         Assert.True(result.Failed);
-        Assert.Contains(
-            result.Failures,
-            x => x.Contains("Training:PersistenceMode is invalid", StringComparison.Ordinal)
+        Assert.Contains(result.Failures, x =>
+            x.Contains("Training:PersistenceMode is invalid", StringComparison.Ordinal)
         );
         Assert.Contains(result.Failures, x => x.Contains("Training:BulkChunkSize", StringComparison.Ordinal));
     }

@@ -64,9 +64,8 @@ public sealed class CalendarSeedersTests : IAsyncLifetime
             eventTypes.Select(x => x.Code)
         );
 
-        var general = Assert.Single(
-            eventTypes,
-            x => x.Code == CalendarCodeMappings.ToDbCode(CalendarEventTypeCode.General)
+        var general = Assert.Single(eventTypes, x =>
+            x.Code == CalendarCodeMappings.ToDbCode(CalendarEventTypeCode.General)
         );
         Assert.Equal("General", general.Description);
         Assert.Equal(new DateTimeOffset(2020, 6, 10, 0, 0, 0, TimeSpan.Zero), general.EffectiveDate);
@@ -121,9 +120,8 @@ public sealed class CalendarSeedersTests : IAsyncLifetime
             statuses.Select(x => x.Code)
         );
 
-        var draft = Assert.Single(
-            statuses,
-            x => x.Code == CalendarCodeMappings.ToDbCode(CalendarEventStatusTypeCode.Draft)
+        var draft = Assert.Single(statuses, x =>
+            x.Code == CalendarCodeMappings.ToDbCode(CalendarEventStatusTypeCode.Draft)
         );
         Assert.Equal("Draft", draft.Description);
         Assert.Equal(new DateTimeOffset(2020, 6, 10, 0, 0, 0, TimeSpan.Zero), draft.EffectiveDate);

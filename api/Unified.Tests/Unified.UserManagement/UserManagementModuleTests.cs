@@ -24,12 +24,10 @@ public sealed class UserManagementModuleTests
             .ToArray();
 
         // Assert
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(IUserService)
-                && descriptor.ImplementationType == typeof(UserService)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(IUserService)
+            && descriptor.ImplementationType == typeof(UserService)
         );
         Assert.Contains("api/Users", userRoutes);
     }

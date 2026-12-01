@@ -584,9 +584,8 @@ public sealed class SchedulePublishServiceTests : IAsyncLifetime
         var blocked = await Assert.ThrowsAsync<SchedulePublishBlockedException>(() =>
             service.PublishAsync(CreateRequest(), null, TestContext.Current.CancellationToken)
         );
-        Assert.Contains(
-            blocked.Preview.Blockers.Conflicts,
-            conflict => conflict.FirstSourceModule == "training" || conflict.SecondSourceModule == "training"
+        Assert.Contains(blocked.Preview.Blockers.Conflicts, conflict =>
+            conflict.FirstSourceModule == "training" || conflict.SecondSourceModule == "training"
         );
         Assert.Equal(CalendarEventStatusTypeCodes.Draft, assignment.Event!.StatusTypeCode);
 

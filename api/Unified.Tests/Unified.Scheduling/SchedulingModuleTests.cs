@@ -367,9 +367,8 @@ public sealed class SchedulingModuleTests
             host.StartAsync(TestContext.Current.CancellationToken)
         );
 
-        Assert.Contains(
-            exception.Failures,
-            failure => failure.Contains("FullWorkingDayMinutes", StringComparison.Ordinal)
+        Assert.Contains(exception.Failures, failure =>
+            failure.Contains("FullWorkingDayMinutes", StringComparison.Ordinal)
         );
     }
 
@@ -388,24 +387,20 @@ public sealed class SchedulingModuleTests
     private static void AssertContainsScopedFactoryRegistration<TService>(IServiceCollection services)
         where TService : class
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationFactory is not null
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationFactory is not null
         );
     }
 
     private static void AssertContainsScopedSelfRegistration<TService>(IServiceCollection services)
         where TService : class
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TService)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TService)
         );
     }
 
@@ -413,12 +408,10 @@ public sealed class SchedulingModuleTests
         where TService : class
         where TImplementation : class, TService
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TImplementation)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TImplementation)
         );
     }
 
@@ -428,12 +421,10 @@ public sealed class SchedulingModuleTests
     )
         where TService : class
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Singleton
-                && descriptor.ServiceType == typeof(TService)
-                && ReferenceEquals(descriptor.ImplementationInstance, implementationInstance)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Singleton
+            && descriptor.ServiceType == typeof(TService)
+            && ReferenceEquals(descriptor.ImplementationInstance, implementationInstance)
         );
     }
 

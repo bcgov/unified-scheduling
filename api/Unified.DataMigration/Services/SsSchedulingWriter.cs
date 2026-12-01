@@ -314,8 +314,7 @@ public sealed class SsSchedulingWriter
                         return;
                     }
                     SsWriteSession.Timezone(row, true);
-                    var location =
-                        await s.ResolveIntAsync("Location", row.Int("LocationId"), ct)
+                    var location = await s.ResolveIntAsync("Location", row.Int("LocationId"), ct)
                         ?? throw new SsReject("MissingAssignmentLocation");
                     if (code.Int("Type") == 0)
                         await s.ResolveIntAsync("CourtRoom", code.Int("Id"), ct);
@@ -591,8 +590,7 @@ public sealed class SsSchedulingWriter
                         throw new SsReject("EmptyInterval");
                     var zone = SsWriteSession.Timezone(row, true)!;
                     var user = Guid.Parse(await s.ResolveAsync("User", row.Guid("SheriffId")?.ToString(), ct));
-                    var location =
-                        await s.ResolveIntAsync("Location", row.Int("LocationId"), ct)
+                    var location = await s.ResolveIntAsync("Location", row.Int("LocationId"), ct)
                         ?? throw new SsReject("MissingShiftLocation");
                     var day = DateOnly.FromDateTime(
                         TimeZoneInfo.ConvertTime(dates.Start, TimeZoneInfo.FindSystemTimeZoneById(zone)).DateTime
@@ -823,8 +821,8 @@ public sealed class SsSchedulingWriter
                         s.Outcome("Duty", row.Id, "Excluded", "BeforeHistoryBoundary");
                         return;
                     }
-                    var sourceAssignment =
-                        row.Int("AssignmentId")?.ToString() ?? throw new SsReject("MissingAssignment");
+                    var sourceAssignment = row.Int("AssignmentId")?.ToString()
+                        ?? throw new SsReject("MissingAssignment");
                     if (!assignments.TryGetValue(sourceAssignment, out var assignment))
                         throw new SsReject("MissingSourceAssignment");
                     if (Excluded(assignment, lookup))
@@ -838,8 +836,7 @@ public sealed class SsSchedulingWriter
                     if (dates.Start == dates.End)
                         throw new SsReject("EmptyInterval");
                     var zone = SsWriteSession.Timezone(row, true)!;
-                    var location =
-                        await s.ResolveIntAsync("Location", row.Int("LocationId"), ct)
+                    var location = await s.ResolveIntAsync("Location", row.Int("LocationId"), ct)
                         ?? throw new SsReject("MissingDutyLocation");
                     var live = relevantSlots
                         .Where(x => x.Date("ExpiryDate") is null && x.Date("EndDate") >= boundary)
@@ -926,160 +923,139 @@ public sealed class SsSchedulingWriter
                         proposals.Add(new("Duty", [row.Id], SsWriteSession.ProposalHash("Duty", row, hash)));
                         return;
                     }
-                    if (
-                        await s.ReplayAsync(
-                            "Duty",
-                            row,
-                            hash,
-                            false,
-                            ct,
-                            async () =>
+                    if (await s.ReplayAsync("Duty", row, hash, false, ct, async () =>
+                        {
+                            if (live.Count > 1)
+                                throw new SsReject("DutyMultiEntryRequiresGraphRepartition");
+                            var id = int.Parse(await s.ResolveAsync("Duty", row.Id, ct));
+                            var owned = await db
+                                .AssignmentEntries.Include(x => x.Event)
+                                .SingleAsync(x => x.Id == id, ct);
+                            var priorLinks = await db
+                                .ShiftAssignmentEntries.Include(x => x.Users)
+                                .Where(x => x.AssignmentEntryId == id)
+                                .ToListAsync(ct);
+                            foreach (var old in priorLinks)
+                                db.ShiftAssignmentEntries.Remove(old);
+                            await db.SaveChangesAsync(ct);
+                            owned.AssignmentDefinitionId = definitionId;
+                            owned.Capacity =
+                                live.Count == 1 && (live[0].Bool("IsClosed") || live[0].Bool("IsNotRequired")) ? 0 : 1;
+                            owned.CategoryId = definition.CategoryId;
+                            owned.SubCategoryId = definition.SubCategoryId;
+                            owned.UpdatedOn = s.Now;
+                            var e = owned.Event!;
+                            e.Title = definition.Name;
+                            e.Description = row.Text("Comment");
+                            e.StartAtUtc = dates.Start;
+                            e.EndAtUtc = dates.End;
+                            e.TimeZoneId = zone;
+                            e.LocationId = location;
+                            e.Color = definition.Color;
+                            e.AllDay = false;
+                            e.StatusTypeCode = SsLeaveWriter.EventStatus(dates.Start, zone, row.Date("ExpiryDate"));
+                            e.CancelledAt = row.Date("ExpiryDate");
+                            e.UpdatedOn = s.Now;
+                            await db.SaveChangesAsync(ct);
+                            foreach (var slot in live)
                             {
-                                if (live.Count > 1)
-                                    throw new SsReject("DutyMultiEntryRequiresGraphRepartition");
-                                var id = int.Parse(await s.ResolveAsync("Duty", row.Id, ct));
-                                var owned = await db
-                                    .AssignmentEntries.Include(x => x.Event)
-                                    .SingleAsync(x => x.Id == id, ct);
-                                var priorLinks = await db
-                                    .ShiftAssignmentEntries.Include(x => x.Users)
-                                    .Where(x => x.AssignmentEntryId == id)
-                                    .ToListAsync(ct);
-                                foreach (var old in priorLinks)
-                                    db.ShiftAssignmentEntries.Remove(old);
-                                await db.SaveChangesAsync(ct);
-                                owned.AssignmentDefinitionId = definitionId;
-                                owned.Capacity =
-                                    live.Count == 1 && (live[0].Bool("IsClosed") || live[0].Bool("IsNotRequired"))
-                                        ? 0
-                                        : 1;
-                                owned.CategoryId = definition.CategoryId;
-                                owned.SubCategoryId = definition.SubCategoryId;
-                                owned.UpdatedOn = s.Now;
-                                var e = owned.Event!;
-                                e.Title = definition.Name;
-                                e.Description = row.Text("Comment");
-                                e.StartAtUtc = dates.Start;
-                                e.EndAtUtc = dates.End;
-                                e.TimeZoneId = zone;
-                                e.LocationId = location;
-                                e.Color = definition.Color;
-                                e.AllDay = false;
-                                e.StatusTypeCode = SsLeaveWriter.EventStatus(dates.Start, zone, row.Date("ExpiryDate"));
-                                e.CancelledAt = row.Date("ExpiryDate");
-                                e.UpdatedOn = s.Now;
-                                await db.SaveChangesAsync(ct);
-                                foreach (var slot in live)
+                                var result = ("MigratedWithDifference", (string?)"SlotFlagsRepresentedOnEntry");
+                                if (
+                                    slot.Guid("SheriffId") is { } sheriff
+                                    && !slot.Bool("IsClosed")
+                                    && !slot.Bool("IsNotRequired")
+                                    && !slot.Bool("IsNotAvailable")
+                                )
                                 {
-                                    var result = ("MigratedWithDifference", (string?)"SlotFlagsRepresentedOnEntry");
-                                    if (
-                                        slot.Guid("SheriffId") is { } sheriff
-                                        && !slot.Bool("IsClosed")
-                                        && !slot.Bool("IsNotRequired")
-                                        && !slot.Bool("IsNotAvailable")
-                                    )
+                                    var user = Guid.Parse(await s.ResolveAsync("User", sheriff.ToString(), ct));
+                                    var slotDates = SsWriteSession.Dates(slot);
+                                    var localDay = DateOnly.FromDateTime(
+                                        TimeZoneInfo
+                                            .ConvertTime(dates.Start, TimeZoneInfo.FindSystemTimeZoneById(zone))
+                                            .DateTime
+                                    );
+                                    if (row.Date("ExpiryDate") is null && localDay > new DateOnly(2026, 12, 1))
                                     {
-                                        var user = Guid.Parse(await s.ResolveAsync("User", sheriff.ToString(), ct));
-                                        var slotDates = SsWriteSession.Dates(slot);
-                                        var localDay = DateOnly.FromDateTime(
-                                            TimeZoneInfo
-                                                .ConvertTime(dates.Start, TimeZoneInfo.FindSystemTimeZoneById(zone))
-                                                .DateTime
+                                        var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
+                                        var from = new DateTimeOffset(
+                                            TimeZoneInfo.ConvertTimeToUtc(localDay.ToDateTime(TimeOnly.MinValue), tz)
                                         );
-                                        if (row.Date("ExpiryDate") is null && localDay > new DateOnly(2026, 12, 1))
-                                        {
-                                            var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
-                                            var from = new DateTimeOffset(
-                                                TimeZoneInfo.ConvertTimeToUtc(
-                                                    localDay.ToDateTime(TimeOnly.MinValue),
-                                                    tz
-                                                )
-                                            );
-                                            var to = new DateTimeOffset(
-                                                TimeZoneInfo.ConvertTimeToUtc(
-                                                    localDay.AddDays(1).ToDateTime(TimeOnly.MinValue),
-                                                    tz
-                                                )
-                                            );
-                                            if (
-                                                await db.ShiftAssignmentEntryUsers.AnyAsync(
-                                                    x =>
-                                                        x.UserId == user
-                                                        && x.ShiftAssignmentEntry!.AssignmentEntryId != id
-                                                        && x.ShiftAssignmentEntry
-                                                            .AssignmentEntry!
-                                                            .AssignmentDefinitionId == definitionId
-                                                        && x.ShiftAssignmentEntry.AssignmentEntry.Event!.StatusTypeCode
-                                                            != "cancelled"
-                                                        && x.ShiftAssignmentEntry.AssignmentEntry.Event.StartAtUtc
-                                                            >= from
-                                                        && x.ShiftAssignmentEntry.AssignmentEntry.Event.StartAtUtc < to,
-                                                    ct
-                                                )
+                                        var to = new DateTimeOffset(
+                                            TimeZoneInfo.ConvertTimeToUtc(
+                                                localDay.AddDays(1).ToDateTime(TimeOnly.MinValue),
+                                                tz
                                             )
-                                                throw new SsReject("FutureAssignmentUniquenessConflict");
-                                        }
-                                        var shifts = await db
-                                            .ShiftEntries.Include(x => x.Event)
-                                            .Where(x =>
-                                                x.Event != null
-                                                && x.Event.LocationId == location
-                                                && x.Event.StatusTypeCode != "cancelled"
-                                                && x.Event.StartAtUtc < slotDates.End
-                                                && x.Event.EndAtUtc > slotDates.Start
-                                                && x.Users.Any(y => y.UserId == user)
-                                            )
-                                            .ToListAsync(ct);
-                                        foreach (var shift in shifts)
-                                        {
-                                            var link = s.Stamp(
-                                                new ShiftAssignmentEntry
-                                                {
-                                                    AssignmentEntryId = id,
-                                                    ShiftEntryId = shift.Id,
-                                                }
-                                            );
-                                            link.Users.Add(s.Stamp(new ShiftAssignmentEntryUser { UserId = user }));
-                                            db.ShiftAssignmentEntries.Add(link);
-                                        }
-                                        result =
-                                            shifts.Count == 0
-                                                ? ("DroppedBadData", "NoOverlappingShiftUserLinkDropped")
-                                                : ("Migrated", null);
+                                        );
                                         if (
-                                            shifts.Count > 0
-                                            && !shifts.Any(x =>
-                                                x.Event!.StartAtUtc <= slotDates.Start
-                                                && x.Event.EndAtUtc >= slotDates.End
+                                            await db.ShiftAssignmentEntryUsers.AnyAsync(
+                                                x =>
+                                                    x.UserId == user
+                                                    && x.ShiftAssignmentEntry!.AssignmentEntryId != id
+                                                    && x.ShiftAssignmentEntry.AssignmentEntry!.AssignmentDefinitionId
+                                                        == definitionId
+                                                    && x.ShiftAssignmentEntry.AssignmentEntry.Event!.StatusTypeCode
+                                                        != "cancelled"
+                                                    && x.ShiftAssignmentEntry.AssignmentEntry.Event.StartAtUtc >= from
+                                                    && x.ShiftAssignmentEntry.AssignmentEntry.Event.StartAtUtc < to,
+                                                ct
                                             )
                                         )
-                                            result = ("MigratedWithDifference", "SlotPartlyOutsideShift");
+                                            throw new SsReject("FutureAssignmentUniquenessConflict");
                                     }
-                                    slotOutcomes[slot.Id] = result;
-                                    await db.SaveChangesAsync(ct);
-                                    var crosswalk = await db.DataMigrationRecords.SingleOrDefaultAsync(
-                                        x => x.Source == "SS" && x.EntityType == "DutySlot" && x.LegacyId == slot.Id,
+                                    var shifts = await db
+                                        .ShiftEntries.Include(x => x.Event)
+                                        .Where(x =>
+                                            x.Event != null
+                                            && x.Event.LocationId == location
+                                            && x.Event.StatusTypeCode != "cancelled"
+                                            && x.Event.StartAtUtc < slotDates.End
+                                            && x.Event.EndAtUtc > slotDates.Start
+                                            && x.Users.Any(y => y.UserId == user)
+                                        )
+                                        .ToListAsync(ct);
+                                    foreach (var shift in shifts)
+                                    {
+                                        var link = s.Stamp(
+                                            new ShiftAssignmentEntry { AssignmentEntryId = id, ShiftEntryId = shift.Id }
+                                        );
+                                        link.Users.Add(s.Stamp(new ShiftAssignmentEntryUser { UserId = user }));
+                                        db.ShiftAssignmentEntries.Add(link);
+                                    }
+                                    result =
+                                        shifts.Count == 0
+                                            ? ("DroppedBadData", "NoOverlappingShiftUserLinkDropped")
+                                            : ("Migrated", null);
+                                    if (
+                                        shifts.Count > 0
+                                        && !shifts.Any(x =>
+                                            x.Event!.StartAtUtc <= slotDates.Start && x.Event.EndAtUtc >= slotDates.End
+                                        )
+                                    )
+                                        result = ("MigratedWithDifference", "SlotPartlyOutsideShift");
+                                }
+                                slotOutcomes[slot.Id] = result;
+                                await db.SaveChangesAsync(ct);
+                                var crosswalk = await db.DataMigrationRecords.SingleOrDefaultAsync(
+                                    x => x.Source == "SS" && x.EntityType == "DutySlot" && x.LegacyId == slot.Id,
+                                    ct
+                                );
+                                if (crosswalk is null)
+                                    await s.LinkAsync(
+                                        "DutySlot",
+                                        slot,
+                                        "AssignmentEntry",
+                                        id,
+                                        SsWriteSession.Hash(new { DutyId = row.Id, SlotId = slot.Id }),
+                                        false,
                                         ct
                                     );
-                                    if (crosswalk is null)
-                                        await s.LinkAsync(
-                                            "DutySlot",
-                                            slot,
-                                            "AssignmentEntry",
-                                            id,
-                                            SsWriteSession.Hash(new { DutyId = row.Id, SlotId = slot.Id }),
-                                            false,
-                                            ct
-                                        );
-                                    else
-                                    {
-                                        crosswalk.SourceUpdatedAtUtc = slot.Date("UpdatedOn") ?? slot.Date("CreatedOn");
-                                        crosswalk.LastAppliedRunId = s.Run.Id;
-                                    }
+                                else
+                                {
+                                    crosswalk.SourceUpdatedAtUtc = slot.Date("UpdatedOn") ?? slot.Date("CreatedOn");
+                                    crosswalk.LastAppliedRunId = s.Run.Id;
                                 }
                             }
-                        )
-                    )
+                        }))
                         return;
                     var bySheriff = live.Where(x =>
                             x.Guid("SheriffId") is not null
@@ -1293,8 +1269,7 @@ public sealed class SsSchedulingWriter
             );
             if (proposals is not null)
                 continue;
-            var dutyOutcome =
-                s.FindOutcome("Duty", row.Id)
+            var dutyOutcome = s.FindOutcome("Duty", row.Id)
                 ?? throw new InvalidOperationException("Sequence contains no matching element");
             if (dutyOutcome.Outcome is "Rejected" or "Failed" or "Excluded")
                 foreach (var slot in relevantSlots)

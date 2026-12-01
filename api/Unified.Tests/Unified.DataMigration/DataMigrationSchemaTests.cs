@@ -17,14 +17,12 @@ public sealed class DataMigrationSchemaTests
             new DbContextOptionsBuilder<UnifiedDbContext>().UseSqlite("DataSource=:memory:").Options
         );
         var entity = db.Model.FindEntityType(typeof(DataMigrationRecord))!;
-        var index = Assert.Single(
-            entity.GetIndexes(),
-            x => x.Properties.Select(p => p.Name).SequenceEqual(["Source", "TargetType", "TargetKey"])
+        var index = Assert.Single(entity.GetIndexes(), x =>
+            x.Properties.Select(p => p.Name).SequenceEqual(["Source", "TargetType", "TargetKey"])
         );
         Assert.False(index.IsUnique);
-        Assert.Contains(
-            entity.GetIndexes(),
-            x => x.IsUnique && x.Properties.Select(p => p.Name).SequenceEqual(["Source", "EntityType", "LegacyId"])
+        Assert.Contains(entity.GetIndexes(), x =>
+            x.IsUnique && x.Properties.Select(p => p.Name).SequenceEqual(["Source", "EntityType", "LegacyId"])
         );
     }
 
@@ -54,12 +52,10 @@ public sealed class DataMigrationSchemaTests
         Assert.False(foreignKey.IsRequired);
         Assert.Equal(DeleteBehavior.Restrict, foreignKey.DeleteBehavior);
         Assert.Equal(nameof(DataMigrationWatermark.LastCompletedRunId), foreignKey.Properties.Single().Name);
-        Assert.Contains(
-            entityType.GetIndexes(),
-            index =>
-                index
-                    .Properties.Select(property => property.Name)
-                    .SequenceEqual([nameof(DataMigrationWatermark.LastCompletedRunId)])
+        Assert.Contains(entityType.GetIndexes(), index =>
+            index
+                .Properties.Select(property => property.Name)
+                .SequenceEqual([nameof(DataMigrationWatermark.LastCompletedRunId)])
         );
     }
 
@@ -67,25 +63,21 @@ public sealed class DataMigrationSchemaTests
     public void AddDataMigrationState_CreatesWatermarkRunForeignKeyAndIndex()
     {
         var operations = new TestableAddDataMigrationState().GetUpOperations();
-        var watermarks = Assert.Single(
-            operations.OfType<CreateTableOperation>(),
-            operation => operation.Name == "DataMigrationWatermarks"
+        var watermarks = Assert.Single(operations.OfType<CreateTableOperation>(), operation =>
+            operation.Name == "DataMigrationWatermarks"
         );
-        var foreignKey = Assert.Single(
-            watermarks.ForeignKeys,
-            constraint => constraint.Name == "FK_DataMigrationWatermarks_DataMigrationRuns_LastCompletedRunId"
+        var foreignKey = Assert.Single(watermarks.ForeignKeys, constraint =>
+            constraint.Name == "FK_DataMigrationWatermarks_DataMigrationRuns_LastCompletedRunId"
         );
 
         Assert.Equal("DataMigrationRuns", foreignKey.PrincipalTable);
         Assert.Equal("Id", foreignKey.PrincipalColumns!.Single());
         Assert.Equal("LastCompletedRunId", foreignKey.Columns.Single());
         Assert.Equal(ReferentialAction.Restrict, foreignKey.OnDelete);
-        Assert.Contains(
-            operations.OfType<CreateIndexOperation>(),
-            operation =>
-                operation.Name == "IX_DataMigrationWatermarks_LastCompletedRunId"
-                && operation.Table == "DataMigrationWatermarks"
-                && operation.Columns.SequenceEqual(["LastCompletedRunId"])
+        Assert.Contains(operations.OfType<CreateIndexOperation>(), operation =>
+            operation.Name == "IX_DataMigrationWatermarks_LastCompletedRunId"
+            && operation.Table == "DataMigrationWatermarks"
+            && operation.Columns.SequenceEqual(["LastCompletedRunId"])
         );
     }
 

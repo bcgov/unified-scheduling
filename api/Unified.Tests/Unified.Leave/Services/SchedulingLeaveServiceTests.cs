@@ -855,16 +855,13 @@ public sealed class SchedulingLeaveServiceTests : IAsyncLifetime
             .Include(x => x.Event)
             .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(3, entries.Count);
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Equal(result.Id, entry.LeaveSeriesId);
-                Assert.Equal(_vacation.Id, entry.LeaveTypeId);
-                Assert.Equal(LeaveConstants.SourceModule, entry.Event!.SourceModule);
-                Assert.Equal(2, entry.Users.Count);
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(result.Id, entry.LeaveSeriesId);
+            Assert.Equal(_vacation.Id, entry.LeaveTypeId);
+            Assert.Equal(LeaveConstants.SourceModule, entry.Event!.SourceModule);
+            Assert.Equal(2, entry.Users.Count);
+        });
     }
 
     [Fact]
@@ -948,18 +945,15 @@ public sealed class SchedulingLeaveServiceTests : IAsyncLifetime
             .Db.LeaveEntries.Include(x => x.Event)
             .Include(x => x.Users)
             .ToListAsync(TestContext.Current.CancellationToken);
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Equal("Renamed", entry.Event!.Title);
-                Assert.Equal(_sick.Id, entry.LeaveTypeId);
-                Assert.Equal(
-                    [LeaveTestDatabase.UserA, LeaveTestDatabase.UserB],
-                    entry.Users.Select(x => x.UserId).Order().ToArray()
-                );
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal("Renamed", entry.Event!.Title);
+            Assert.Equal(_sick.Id, entry.LeaveTypeId);
+            Assert.Equal(
+                [LeaveTestDatabase.UserA, LeaveTestDatabase.UserB],
+                entry.Users.Select(x => x.UserId).Order().ToArray()
+            );
+        });
     }
 
     [Fact]

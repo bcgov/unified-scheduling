@@ -27,12 +27,10 @@ public sealed class CoreModuleTests
         where TService : class
         where TImplementation : class, TService
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TImplementation)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TImplementation)
         );
     }
 }

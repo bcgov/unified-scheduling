@@ -361,9 +361,8 @@ public class RecurrenceRuleValidatorTests
             ],
             occurrences.Select(x => x.StartAtUtc).ToArray()
         );
-        Assert.All(
-            occurrences,
-            occurrence => Assert.Equal(TimeSpan.FromHours(7), occurrence.EndAtUtc - occurrence.StartAtUtc)
+        Assert.All(occurrences, occurrence =>
+            Assert.Equal(TimeSpan.FromHours(7), occurrence.EndAtUtc - occurrence.StartAtUtc)
         );
     }
 
@@ -384,11 +383,9 @@ public class RecurrenceRuleValidatorTests
             new DateTimeOffset(2026, 1, 3, 0, 0, 0, TimeSpan.Zero)
         );
 
-        Assert.Contains(
-            occurrences,
-            occurrence =>
-                occurrence.StartAtUtc == new DateTimeOffset(2026, 1, 1, 22, 0, 0, TimeSpan.Zero)
-                && occurrence.EndAtUtc == new DateTimeOffset(2026, 1, 2, 6, 0, 0, TimeSpan.Zero)
+        Assert.Contains(occurrences, occurrence =>
+            occurrence.StartAtUtc == new DateTimeOffset(2026, 1, 1, 22, 0, 0, TimeSpan.Zero)
+            && occurrence.EndAtUtc == new DateTimeOffset(2026, 1, 2, 6, 0, 0, TimeSpan.Zero)
         );
     }
 

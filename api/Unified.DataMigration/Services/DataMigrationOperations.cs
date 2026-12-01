@@ -79,8 +79,7 @@ public sealed class DataMigrationOperations(
 
     public async Task<MigrationRunDto> RunAsync(string source, string? job, Guid id, CancellationToken ct)
     {
-        var run =
-            await Runs(source, job).SingleOrDefaultAsync(x => x.Id == id, ct)
+        var run = await Runs(source, job).SingleOrDefaultAsync(x => x.Id == id, ct)
             ?? throw new MigrationOperationException(404, "RunNotFoundInScope");
         return await WithVerdictAsync(run, ct);
     }
@@ -212,9 +211,13 @@ public sealed class DataMigrationOperations(
             throw new MigrationOperationException(409, "JobDisabledOrConfigurationInvalid");
         }
         var settings = options.Value.Sources.SS;
-        var run =
-            await controls.TryStartJobAsync(job, dryRun, settings.CutoverDate!.Value, ct, settings.HistoryStartDate)
-            ?? throw new MigrationOperationException(409, "JobBusyPausedOrLineageNotReady");
+        var run = await controls.TryStartJobAsync(
+            job,
+            dryRun,
+            settings.CutoverDate!.Value,
+            ct,
+            settings.HistoryStartDate
+        ) ?? throw new MigrationOperationException(409, "JobBusyPausedOrLineageNotReady");
         try
         {
             await AuditAsync(

@@ -73,16 +73,13 @@ public class EventConfiguration : BaseEntityConfiguration<Event>
         builder.HasIndex(b => b.LocationId);
         builder.HasIndex(b => new { b.SourceModule, b.StartAtUtc });
 
-        builder.ToTable(
-            "Events",
-            table =>
-            {
-                table.HasCheckConstraint(
-                    "CK_Events_EndAfterStart",
-                    "\"EndAtUtc\" IS NULL OR \"EndAtUtc\" > \"StartAtUtc\""
-                );
-            }
-        );
+        builder.ToTable("Events", table =>
+        {
+            table.HasCheckConstraint(
+                "CK_Events_EndAfterStart",
+                "\"EndAtUtc\" IS NULL OR \"EndAtUtc\" > \"StartAtUtc\""
+            );
+        });
 
         base.Configure(builder);
     }

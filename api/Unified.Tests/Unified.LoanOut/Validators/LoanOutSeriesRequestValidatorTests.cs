@@ -57,11 +57,9 @@ public sealed class LoanOutSeriesRequestValidatorTests
             cancellationToken: TestContext.Current.CancellationToken
         );
 
-        Assert.Contains(
-            result.Errors,
-            error =>
-                error.PropertyName == nameof(LoanOutSeriesRequest.RecurrenceRule)
-                && error.ErrorMessage.StartsWith("The recurrence rule is invalid:")
+        Assert.Contains(result.Errors, error =>
+            error.PropertyName == nameof(LoanOutSeriesRequest.RecurrenceRule)
+            && error.ErrorMessage.StartsWith("The recurrence rule is invalid:")
         );
     }
 

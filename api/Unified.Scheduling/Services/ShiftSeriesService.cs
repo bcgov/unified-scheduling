@@ -168,8 +168,7 @@ internal sealed class ShiftSeriesService(
             ],
             cancellationToken: cancellationToken
         );
-        var eventSeries =
-            entity.EventSeries
+        var eventSeries = entity.EventSeries
             ?? throw new InvalidOperationException("The shift-series factory did not create an event series.");
         entity.Users = userIds.Select(userId => new ShiftSeriesUser { UserId = userId }).ToList();
         db.EventSeries.Add(eventSeries);

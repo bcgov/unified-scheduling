@@ -53,9 +53,8 @@ public static class AuthorizationModule
     /// </summary>
     public static AuthorizationBuilder AddPermissionPolicy(this AuthorizationBuilder builder, string permission)
     {
-        return builder.AddPolicy(
-            BuildPolicyName(permission),
-            policy => policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement(permission))
+        return builder.AddPolicy(BuildPolicyName(permission), policy =>
+            policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement(permission))
         );
     }
 
@@ -78,14 +77,12 @@ public static class AuthorizationModule
     )
     {
         var values = permissions.Select(p => p.ToString()).ToHashSet();
-        return builder.AddPolicy(
-            policyName,
-            policy =>
-                policy
-                    .RequireAuthenticatedUser()
-                    .RequireAssertion(context =>
-                        context.User.Claims.Any(c => c.Type == UnifiedClaimTypes.Permission && values.Contains(c.Value))
-                    )
+        return builder.AddPolicy(policyName, policy =>
+            policy
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context =>
+                    context.User.Claims.Any(c => c.Type == UnifiedClaimTypes.Permission && values.Contains(c.Value))
+                )
         );
     }
 }

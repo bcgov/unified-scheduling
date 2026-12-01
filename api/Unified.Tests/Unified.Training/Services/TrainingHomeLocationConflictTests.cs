@@ -188,14 +188,11 @@ public sealed class TrainingHomeLocationConflictTests : IAsyncLifetime
         Assert.Equal(invalidated.InvalidatedOn, (await OverrideAsync(original.Id)).InvalidatedOn);
         Assert.Equal(unrelated.CreatedOn, (await OverrideAsync(unrelated.Id)).CreatedOn);
         Assert.Null((await OverrideAsync(unrelated.Id)).UpdatedOn);
-        Assert.All(
-            await _db.UserTrainings.ToListAsync(TestContext.Current.CancellationToken),
-            record =>
-            {
-                Assert.Equal(TrainingDay, record.AwardedOn);
-                Assert.Equal(TrainingDay, record.EndingOn);
-            }
-        );
+        Assert.All(await _db.UserTrainings.ToListAsync(TestContext.Current.CancellationToken), record =>
+        {
+            Assert.Equal(TrainingDay, record.AwardedOn);
+            Assert.Equal(TrainingDay, record.EndingOn);
+        });
     }
 
     [Theory]

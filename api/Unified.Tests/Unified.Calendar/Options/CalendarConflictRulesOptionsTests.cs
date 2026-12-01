@@ -24,9 +24,8 @@ public sealed class CalendarConflictRulesOptionsTests
             host.StartAsync(TestContext.Current.CancellationToken)
         );
 
-        Assert.Contains(
-            exception.Failures,
-            failure => failure.Contains("CalendarConflicts:Rules", StringComparison.Ordinal)
+        Assert.Contains(exception.Failures, failure =>
+            failure.Contains("CalendarConflicts:Rules", StringComparison.Ordinal)
         );
     }
 

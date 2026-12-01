@@ -398,10 +398,9 @@ public sealed class AssignmentEntryService(
         CancellationToken cancellationToken
     )
     {
-        var definition =
-            await db
-                .AssignmentDefinitions.Include(item => item.Location)
-                .SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
+        var definition = await db
+            .AssignmentDefinitions.Include(item => item.Location)
+            .SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
             ?? throw new KeyNotFoundException($"Assignment definition {id} not found.");
         var zone = timeZoneService.ResolveRequired(definition.Location.Timezone);
         var date = DateOnly.FromDateTime(timeZoneService.ToLocalUnspecified(startAtUtc, zone));
@@ -441,10 +440,9 @@ public sealed class AssignmentEntryService(
 
     private async Task<AssignmentSeries> GetValidatedSeriesAsync(int id, CancellationToken cancellationToken)
     {
-        var series =
-            await db
-                .AssignmentSeries.Include(item => item.EventSeries)
-                .SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
+        var series = await db
+            .AssignmentSeries.Include(item => item.EventSeries)
+            .SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
             ?? throw new KeyNotFoundException($"Assignment series {id} not found.");
         if (series.EventSeries!.EventTypeCode != SchedulingConstants.AssignmentEventTypeCode)
             throw new InvalidOperationException(
