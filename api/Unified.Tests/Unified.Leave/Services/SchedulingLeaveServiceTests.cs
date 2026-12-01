@@ -176,14 +176,11 @@ public sealed class SchedulingLeaveServiceTests : IAsyncLifetime
         _database.Db.ChangeTracker.Clear();
         var entries = await _database.Db.LeaveEntries.Where(e => e.LeaveSeriesId == created.Id).ToListAsync(ct);
         Assert.Equal(2, entries.Count);
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Equal(LeaveTestDatabase.UserA, entry.UpdatedById);
-                Assert.NotNull(entry.UpdatedOn);
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(LeaveTestDatabase.UserA, entry.UpdatedById);
+            Assert.NotNull(entry.UpdatedOn);
+        });
     }
 
     [Fact]
@@ -200,14 +197,11 @@ public sealed class SchedulingLeaveServiceTests : IAsyncLifetime
             .Include(e => e.Users)
             .ToListAsync(ct);
         Assert.Equal(2, entries.Count);
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Equal(LeaveTestDatabase.UserA, entry.UpdatedById);
-                Assert.Equal(LeaveTestDatabase.UserB, Assert.Single(entry.Users).UserId);
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(LeaveTestDatabase.UserA, entry.UpdatedById);
+            Assert.Equal(LeaveTestDatabase.UserB, Assert.Single(entry.Users).UserId);
+        });
     }
 
     [Fact]

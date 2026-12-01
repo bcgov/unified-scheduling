@@ -254,14 +254,11 @@ public sealed class LoanOutSeriesServiceTests : IAsyncLifetime
         _db.ChangeTracker.Clear();
         var entries = await _db.LoanOutEntries.Where(e => e.LoanOutSeriesId == created.Id).ToListAsync(ct);
         Assert.NotEmpty(entries);
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Equal(UserA, entry.UpdatedById);
-                Assert.NotNull(entry.UpdatedOn);
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(UserA, entry.UpdatedById);
+            Assert.NotNull(entry.UpdatedOn);
+        });
     }
 
     [Fact]
@@ -292,14 +289,11 @@ public sealed class LoanOutSeriesServiceTests : IAsyncLifetime
             .Include(e => e.Users)
             .ToListAsync(ct);
         Assert.Equal(2, entries.Count);
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Equal(UserA, entry.UpdatedById);
-                Assert.Equal(userB, Assert.Single(entry.Users).UserId);
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(UserA, entry.UpdatedById);
+            Assert.Equal(userB, Assert.Single(entry.Users).UserId);
+        });
     }
 
     [Fact]
