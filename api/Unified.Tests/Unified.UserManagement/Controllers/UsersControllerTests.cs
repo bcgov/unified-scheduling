@@ -1,7 +1,18 @@
+using System.Net;
 using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Unified.Authorization;
 using Unified.Authorization.Claims;
 using Unified.Common.ImageFormat;
@@ -190,6 +201,75 @@ public class UsersControllerTests
 
         // Assert
         Assert.IsType<NotFoundResult>(result.Result);
+    }
+
+    [Fact]
+    public async Task GetNameById_RequiresAuthentication_AndReturnsOnlyNameFields()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var user = CreateUserResponse("Jane", "Doe");
+        var fakeService = new FakeUserService { GetByIdResult = user };
+        fakeService.UserNames[user.Id] = new UserNameResponse(user.FirstName, user.LastName);
+
+        const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ApplicationName = "Unified.Api" });
+        builder.WebHost.UseTestServer();
+        builder
+            .Services.AddControllers()
+            .ConfigureApplicationPartManager(parts =>
+            {
+                parts.ApplicationParts.Clear();
+                parts.ApplicationParts.Add(new AssemblyPart(typeof(UsersController).Assembly));
+            });
+        builder.Services.AddAuthentication(scheme).AddCookie();
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        builder
+            .Services.AddAuthorizationBuilder()
+            .AddPolicy(
+                UserManagementPolicies.UsersView,
+                policy => policy.RequireClaim(UnifiedClaimTypes.Permission, nameof(Permissions.UsersView))
+            )
+            .AddPolicy(
+                UserManagementPolicies.UsersViewOtherProfiles,
+                policy => policy.RequireClaim(UnifiedClaimTypes.Permission, nameof(Permissions.UsersViewOtherProfiles))
+            );
+        builder.Services.AddSingleton<IUserService>(fakeService);
+        builder.Services.AddScoped<UserRequestValidator>();
+        builder.Services.AddScoped<AssignUserRoleRequestValidator>();
+        builder.Services.AddScoped<ExpireUserRoleRequestValidator>();
+
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapControllers();
+        await app.StartAsync(cancellationToken);
+
+        using var client = app.GetTestClient();
+        using var anonymous = await client.GetAsync($"/api/users/{user.Id}/name", cancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        var cookieOptions = app.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme);
+        var identity = new ClaimsIdentity([new Claim(UnifiedClaimTypes.UserId, Guid.NewGuid().ToString())], scheme);
+        var ticket = cookieOptions.TicketDataFormat.Protect(
+            new AuthenticationTicket(new ClaimsPrincipal(identity), scheme)
+        );
+        client.DefaultRequestHeaders.Add("Cookie", $"{cookieOptions.Cookie.Name}={ticket}");
+
+        using var name = await client.GetAsync($"/api/users/{user.Id}/name", cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, name.StatusCode);
+        using var body = JsonDocument.Parse(await name.Content.ReadAsStringAsync(cancellationToken));
+        Assert.Equal(
+            ["firstName", "lastName"],
+            body.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray()
+        );
+        Assert.Equal(user.FirstName, body.RootElement.GetProperty("firstName").GetString());
+        Assert.Equal(user.LastName, body.RootElement.GetProperty("lastName").GetString());
+
+        using var profile = await client.GetAsync($"/api/users/{user.Id}", cancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, profile.StatusCode);
+
+        using var missing = await client.GetAsync($"/api/users/{Guid.NewGuid()}/name", cancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
     [Fact]
@@ -559,6 +639,8 @@ public class UsersControllerTests
 
         public UserResponse? GetByIdResult { get; init; }
 
+        public Dictionary<Guid, UserNameResponse> UserNames { get; } = [];
+
         public UserResponse CreateResult { get; init; } = CreateUserResponse("Created", "User");
 
         public UserResponse? UpdateResult { get; init; } = CreateUserResponse("Updated", "User");
@@ -629,6 +711,9 @@ public class UsersControllerTests
         {
             return Task.FromResult(GetByIdResult);
         }
+
+        public Task<UserNameResponse?> GetNameByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(UserNames.GetValueOrDefault(id));
 
         public Task<UserResponse> CreateAsync(UserRequestDto request, CancellationToken cancellationToken = default)
         {

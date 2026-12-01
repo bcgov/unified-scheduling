@@ -651,6 +651,19 @@ public class UserServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetNameByIdAsync_WhenUserIsDisabled_ReturnsName()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await SeedTestData();
+        var disabledUser = await _dbContext.Users.SingleAsync(user => user.IdirName == "bjones", cancellationToken);
+
+        Assert.False(disabledUser.IsEnabled);
+        var result = await _userService.GetNameByIdAsync(disabledUser.Id, cancellationToken);
+
+        Assert.Equal(new UserNameResponse("Bob", "Jones"), result);
+    }
+
+    [Fact]
     public async Task CreateAsync_Should_Create_New_User()
     {
         // Arrange
