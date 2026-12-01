@@ -21,8 +21,8 @@ namespace Unified.DataMigration.Services.Bulk;
 /// </summary>
 public sealed class SsBulkUndo(UnifiedDbContext db, IOptions<AuditRecordOptions>? auditOptionsAccessor = null)
 {
-    private readonly IOptions<AuditRecordOptions> auditOptions =
-        auditOptionsAccessor ?? Microsoft.Extensions.Options.Options.Create(new AuditRecordOptions());
+    private readonly IOptions<AuditRecordOptions> auditOptions = auditOptionsAccessor
+        ?? Microsoft.Extensions.Options.Options.Create(new AuditRecordOptions());
 
     private static readonly string[] AllowedOperations = ["Insert", "Link", "Compose"];
 
@@ -87,8 +87,7 @@ public sealed class SsBulkUndo(UnifiedDbContext db, IOptions<AuditRecordOptions>
             );
             var blockers = new List<string>();
             var runs = await db.DataMigrationRuns.AsNoTracking().Where(x => x.Source == "SS").ToListAsync(ct);
-            var run =
-                runs.SingleOrDefault(x => x.Id == runId)
+            var run = runs.SingleOrDefault(x => x.Id == runId)
                 ?? throw new InvalidOperationException("SS bulk undo run was not found.");
             if (runs.Any(x => x.Status == "Running"))
                 blockers.Add("SourceJobRunning");

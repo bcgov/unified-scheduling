@@ -179,8 +179,7 @@ public sealed class SsAssignmentSeriesWriter
                             await s.ResolveAsync("Duty", duty.Id, ct),
                             CultureInfo.InvariantCulture
                         );
-                        var owner =
-                            await store.RecordAsync("Duty", duty.Id, ct)
+                        var owner = await store.RecordAsync("Duty", duty.Id, ct)
                             ?? throw new InvalidOperationException("Sequence contains no matching element");
                         if (owner.CreatedByRunId is null)
                             throw new SsReject("SeriesCannotChangeLinkedOnlyEntry");

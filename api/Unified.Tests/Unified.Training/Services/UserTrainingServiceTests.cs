@@ -1176,11 +1176,10 @@ public class UserTrainingServiceTests : IAsyncLifetime
         DateTimeOffset? expiryDate
     )
     {
-        var nextVersion =
-            await _db
-                .UserTrainings.Where(ut => ut.UserId == userId && ut.TrainingId == trainingId)
-                .Select(ut => (int?)ut.Version)
-                .MaxAsync()
+        var nextVersion = await _db
+            .UserTrainings.Where(ut => ut.UserId == userId && ut.TrainingId == trainingId)
+            .Select(ut => (int?)ut.Version)
+            .MaxAsync()
             ?? 0;
 
         var entity = new UserTraining

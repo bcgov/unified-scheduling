@@ -216,11 +216,9 @@ public class AuthenticationPipelineTests
         );
 
         var deletedCookies = response.Headers.GetValues("Set-Cookie").ToArray();
-        Assert.Contains(
-            deletedCookies,
-            cookie =>
-                cookie.StartsWith("UnifiedAuth.Development=;", StringComparison.Ordinal)
-                && GetCookieAttribute(cookie, "path") == cookiePath
+        Assert.Contains(deletedCookies, cookie =>
+            cookie.StartsWith("UnifiedAuth.Development=;", StringComparison.Ordinal)
+            && GetCookieAttribute(cookie, "path") == cookiePath
         );
         foreach (var cookie in deletedCookies)
             cookies.SetCookies(publicLogoutUri, cookie);
@@ -407,20 +405,17 @@ public class AuthenticationPipelineTests
             new[] { "UnifiedAuth", "UnifiedAuthC1", "UnifiedAuthC2" },
             deletes.Select(cookie => cookie.Split('=', 2)[0]).Order()
         );
-        Assert.All(
-            deletes,
-            cookie =>
-            {
-                Assert.Contains("=;", cookie, StringComparison.Ordinal);
-                Assert.Equal("/", GetCookieAttribute(cookie, "path"));
-                Assert.Null(GetCookieAttribute(cookie, "domain"));
-                Assert.Equal("0", GetCookieAttribute(cookie, "max-age"));
-                Assert.Equal("Thu, 01 Jan 1970 00:00:00 GMT", GetCookieAttribute(cookie, "expires"));
-                Assert.Equal("none", GetCookieAttribute(cookie, "samesite"));
-                Assert.Contains("; secure", cookie, StringComparison.Ordinal);
-                Assert.Contains("; httponly", cookie, StringComparison.Ordinal);
-            }
-        );
+        Assert.All(deletes, cookie =>
+        {
+            Assert.Contains("=;", cookie, StringComparison.Ordinal);
+            Assert.Equal("/", GetCookieAttribute(cookie, "path"));
+            Assert.Null(GetCookieAttribute(cookie, "domain"));
+            Assert.Equal("0", GetCookieAttribute(cookie, "max-age"));
+            Assert.Equal("Thu, 01 Jan 1970 00:00:00 GMT", GetCookieAttribute(cookie, "expires"));
+            Assert.Equal("none", GetCookieAttribute(cookie, "samesite"));
+            Assert.Contains("; secure", cookie, StringComparison.Ordinal);
+            Assert.Contains("; httponly", cookie, StringComparison.Ordinal);
+        });
 
         // A browser holding both generations keeps only the base-path cookies.
         var appUri = new Uri("https://scheduling.example.com/sheriff-scheduling/api/public");
@@ -637,41 +632,36 @@ public class AuthenticationPipelineTests
                 : JsonContent.Create(userInfo)
         );
 
-        using var server = CreateServer(
-            environmentName: "Production",
-            configureServices: services =>
-                services.PostConfigure<OpenIdConnectOptions>(
-                    OpenIdConnectDefaults.AuthenticationScheme,
-                    options =>
+        using var server = CreateServer(environmentName: "Production", configureServices: services =>
+            services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options =>
+            {
+                options.ClientId = clientId;
+                options.TokenValidationParameters.ValidAudience = clientId;
+                options.Backchannel = new HttpClient(backchannel);
+                var configuration = new OpenIdConnectConfiguration
+                {
+                    Issuer = issuer,
+                    AuthorizationEndpoint = $"{issuer}/protocol/openid-connect/auth",
+                    TokenEndpoint = $"{issuer}/protocol/openid-connect/token",
+                    UserInfoEndpoint = $"{issuer}/protocol/openid-connect/userinfo",
+                    EndSessionEndpoint = $"{issuer}/protocol/openid-connect/logout",
+                };
+                configuration.SigningKeys.Add(signingKey);
+                options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(
+                    configuration
+                );
+                if (restoreFullPrincipal)
+                {
+                    // Reproduces the previous cookie: same retained tokens, every Keycloak claim kept.
+                    var trimTicket = options.Events.OnTicketReceived;
+                    options.Events.OnTicketReceived = async context =>
                     {
-                        options.ClientId = clientId;
-                        options.TokenValidationParameters.ValidAudience = clientId;
-                        options.Backchannel = new HttpClient(backchannel);
-                        var configuration = new OpenIdConnectConfiguration
-                        {
-                            Issuer = issuer,
-                            AuthorizationEndpoint = $"{issuer}/protocol/openid-connect/auth",
-                            TokenEndpoint = $"{issuer}/protocol/openid-connect/token",
-                            UserInfoEndpoint = $"{issuer}/protocol/openid-connect/userinfo",
-                            EndSessionEndpoint = $"{issuer}/protocol/openid-connect/logout",
-                        };
-                        configuration.SigningKeys.Add(signingKey);
-                        options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(
-                            configuration
-                        );
-                        if (restoreFullPrincipal)
-                        {
-                            // Reproduces the previous cookie: same retained tokens, every Keycloak claim kept.
-                            var trimTicket = options.Events.OnTicketReceived;
-                            options.Events.OnTicketReceived = async context =>
-                            {
-                                var fullPrincipal = context.Principal;
-                                await trimTicket(context);
-                                context.Principal = fullPrincipal;
-                            };
-                        }
-                    }
-                )
+                        var fullPrincipal = context.Principal;
+                        await trimTicket(context);
+                        context.Principal = fullPrincipal;
+                    };
+                }
+            })
         );
         using var client = CreateProxiedClient(server, "/sheriff-scheduling/");
         client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
@@ -789,17 +779,15 @@ public class AuthenticationPipelineTests
                 {
                     services.AddHttpClient("TokenRefresh").ConfigurePrimaryHttpMessageHandler(() => refreshHandler);
                 }
-                services.PostConfigure<OpenIdConnectOptions>(
-                    OpenIdConnectDefaults.AuthenticationScheme,
-                    options =>
-                        options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(
-                            new OpenIdConnectConfiguration
-                            {
-                                AuthorizationEndpoint = "https://keycloak.example.com/authorize",
-                                TokenEndpoint = "https://keycloak.example.com/token",
-                                EndSessionEndpoint = endSessionEndpoint,
-                            }
-                        )
+                services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options =>
+                    options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(
+                        new OpenIdConnectConfiguration
+                        {
+                            AuthorizationEndpoint = "https://keycloak.example.com/authorize",
+                            TokenEndpoint = "https://keycloak.example.com/token",
+                            EndSessionEndpoint = endSessionEndpoint,
+                        }
+                    )
                 );
                 configureServices?.Invoke(services);
             })

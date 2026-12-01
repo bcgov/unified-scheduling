@@ -2198,10 +2198,10 @@ public sealed class SsTrainingBulkPostgresTests : IAsyncLifetime
     {
         await using var context = clone.Db();
         return await context
-                .DataMigrationOutcomes.AsNoTracking()
-                .Where(x => x.RunId == runId && x.EntityType == type && x.LegacyId == legacyId)
-                .Select(x => x.Outcome + ":" + x.Reason)
-                .SingleOrDefaultAsync(ct)
+            .DataMigrationOutcomes.AsNoTracking()
+            .Where(x => x.RunId == runId && x.EntityType == type && x.LegacyId == legacyId)
+            .Select(x => x.Outcome + ":" + x.Reason)
+            .SingleOrDefaultAsync(ct)
             ?? "";
     }
 

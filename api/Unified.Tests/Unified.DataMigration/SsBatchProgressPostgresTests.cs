@@ -189,13 +189,8 @@ public sealed class SsBatchProgressPostgresTests : IAsyncLifetime
         var commits = 0;
         await using var observer = Context(connection);
         await using (
-            var batches = new SsBatchProgress(
-                db,
-                session,
-                snapshot,
-                new DateOnly(2020, 1, 1),
-                batchSize,
-                _ => Task.CompletedTask
+            var batches = new SsBatchProgress(db, session, snapshot, new DateOnly(2020, 1, 1), batchSize, _ =>
+                Task.CompletedTask
             )
         )
         {

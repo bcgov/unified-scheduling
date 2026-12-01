@@ -451,14 +451,11 @@ public sealed class MigrationApplyPostgresTests : IAsyncLifetime
         Assert.Equal("NeedsAction", Assert.Single(findings.Items).Outcome);
         var loaders = await db.DataMigrationRuns.AsNoTracking().Where(x => x.Job != "Report").ToListAsync(ct);
         Assert.Equal(3, loaders.Count);
-        Assert.All(
-            loaders,
-            x =>
-            {
-                Assert.Equal("Completed", x.Status);
-                Assert.Equal(0, x.FailedCount);
-            }
-        );
+        Assert.All(loaders, x =>
+        {
+            Assert.Equal("Completed", x.Status);
+            Assert.Equal(0, x.FailedCount);
+        });
     }
 
     [Fact(Skip = SkipReason, SkipUnless = nameof(IsConfigured))]

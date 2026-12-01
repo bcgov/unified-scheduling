@@ -51,21 +51,17 @@ public sealed class BiOracleStatMappingSeedTests
             mappingSet.Mappings.Select(mapping => (mapping.TargetTable, mapping.TargetColumn)).Distinct().Count()
         );
         BiOracleStatMappingSeedValidator.Validate(BiOracleStatMappingSeedData.Definitions);
-        Assert.Contains(
-            mappingSet.Mappings,
-            mapping => mapping.SubCategoryMetricId == 88 && mapping.TargetColumn == "CVF_OTHR_HRS"
+        Assert.Contains(mappingSet.Mappings, mapping =>
+            mapping.SubCategoryMetricId == 88 && mapping.TargetColumn == "CVF_OTHR_HRS"
         );
-        Assert.Contains(
-            mappingSet.Mappings,
-            mapping => mapping.SubCategoryMetricId == 104 && mapping.TargetColumn == "CRIM_OTHR_HRS"
+        Assert.Contains(mappingSet.Mappings, mapping =>
+            mapping.SubCategoryMetricId == 104 && mapping.TargetColumn == "CRIM_OTHR_HRS"
         );
-        Assert.DoesNotContain(
-            mappingSet.Mappings,
-            mapping => mapping.SubCategoryMetricId == 84 && mapping.TargetColumn == "CVF_OTHR_HRS"
+        Assert.DoesNotContain(mappingSet.Mappings, mapping =>
+            mapping.SubCategoryMetricId == 84 && mapping.TargetColumn == "CVF_OTHR_HRS"
         );
-        Assert.DoesNotContain(
-            mappingSet.Mappings,
-            mapping => mapping.SubCategoryMetricId == 100 && mapping.TargetColumn == "CRIM_OTHR_HRS"
+        Assert.DoesNotContain(mappingSet.Mappings, mapping =>
+            mapping.SubCategoryMetricId == 100 && mapping.TargetColumn == "CRIM_OTHR_HRS"
         );
     }
 
@@ -169,20 +165,16 @@ public sealed class BiOracleStatMappingSeedTests
 
         foreach (var expected in expectedMappings)
         {
-            Assert.Contains(
-                mappings,
-                mapping =>
-                    mapping.SubCategoryMetricId == expected.SubCategoryMetricId
-                    && mapping.TargetTable == BiOracleTargetTable.SheriffServices
-                    && mapping.TargetColumn == expected.TargetColumn
+            Assert.Contains(mappings, mapping =>
+                mapping.SubCategoryMetricId == expected.SubCategoryMetricId
+                && mapping.TargetTable == BiOracleTargetTable.SheriffServices
+                && mapping.TargetColumn == expected.TargetColumn
             );
         }
 
-        Assert.DoesNotContain(
-            mappings,
-            mapping =>
-                locationLevelIds.Contains(mapping.SubCategoryMetricId)
-                && mapping.TargetTable == BiOracleTargetTable.SheriffServicesHours
+        Assert.DoesNotContain(mappings, mapping =>
+            locationLevelIds.Contains(mapping.SubCategoryMetricId)
+            && mapping.TargetTable == BiOracleTargetTable.SheriffServicesHours
         );
         Assert.Equal(
             mappings.Count,
@@ -931,9 +923,8 @@ public sealed class BiOracleStatMappingSeedTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Seeder(definition).SeedAsync(context, ct));
 
-        Assert.DoesNotContain(
-            context.ChangeTracker.Entries(),
-            entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+        Assert.DoesNotContain(context.ChangeTracker.Entries(), entry =>
+            entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
         );
         Assert.Equal(0, await context.SaveChangesAsync(ct));
         context.ChangeTracker.Clear();

@@ -364,62 +364,53 @@ public sealed class SsMyTeamWriter(UnifiedDbContext db, SsLeaveWriter leaveWrite
                             IdentityDifference = outcomeReason,
                         }
                     );
-                    if (
-                        await session.ReplayAsync(
-                            "User",
-                            effectiveRow,
-                            hash,
-                            false,
-                            ct,
-                            async () =>
-                            {
-                                var id = Guid.Parse(await session.ResolveAsync("User", row.Id, ct));
-                                if (
-                                    await db.Users.AnyAsync(
-                                        x =>
-                                            x.Id != id
-                                            && (
-                                                x.IdirName == idir
-                                                || idirId != null && x.IdirId == idirId
-                                                || keycloak != null && x.KeyCloakId == keycloak
-                                            ),
-                                        ct
-                                    )
-                                )
-                                    throw new SsReject("UserIdentityCollision");
-                                if (row.Int("Gender") is { } invalid && !Enum.IsDefined(typeof(Gender), invalid))
-                                    throw new SsReject("InvalidGender");
-                                var owned = await db.Users.SingleAsync(x => x.Id == id, ct);
-                                var rank = await ResolveRankAsync(row.Text("Rank"), rows, session, ct);
-                                owned.IdirName = idir;
-                                owned.IdirId = idirId;
-                                owned.KeyCloakId = keycloak;
-                                owned.IsEnabled = row.Bool("IsEnabled");
-                                owned.FirstName = row.Text("FirstName") ?? "";
-                                owned.LastName = row.Text("LastName") ?? "";
-                                owned.Email = row.Text("Email") ?? "";
-                                owned.Gender = row.Int("Gender") is { } gender ? (Gender)gender : Gender.Other;
-                                owned.BadgeNumber = row.Text("BadgeNumber");
-                                owned.LastLogin = row.Date("LastLogin");
-                                owned.HomeLocationId = await session.ResolveIntAsync(
-                                    "Location",
-                                    row.Int("HomeLocationId"),
+                    if (await session.ReplayAsync("User", effectiveRow, hash, false, ct, async () =>
+                        {
+                            var id = Guid.Parse(await session.ResolveAsync("User", row.Id, ct));
+                            if (
+                                await db.Users.AnyAsync(
+                                    x =>
+                                        x.Id != id
+                                        && (
+                                            x.IdirName == idir
+                                            || idirId != null && x.IdirId == idirId
+                                            || keycloak != null && x.KeyCloakId == keycloak
+                                        ),
                                     ct
-                                );
-                                owned.Rank = rank?.Code;
-                                owned.EmployeeNumber = null;
-                                owned.PendingRegistration = false;
-                                owned.Photo = row.Bytes("Photo");
-                                var photoDate = row.Date("LastPhotoUpdate");
-                                owned.LastPhotoUpdate =
-                                    owned.Photo is null ? null
-                                    : photoDate is null || photoDate <= DateTimeOffset.MinValue ? session.Now
-                                    : photoDate;
-                                owned.UpdatedOn = session.Now;
-                                // TrainingProfileId belongs exclusively to Training, never MyTeam.
-                            }
-                        )
-                    )
+                                )
+                            )
+                                throw new SsReject("UserIdentityCollision");
+                            if (row.Int("Gender") is { } invalid && !Enum.IsDefined(typeof(Gender), invalid))
+                                throw new SsReject("InvalidGender");
+                            var owned = await db.Users.SingleAsync(x => x.Id == id, ct);
+                            var rank = await ResolveRankAsync(row.Text("Rank"), rows, session, ct);
+                            owned.IdirName = idir;
+                            owned.IdirId = idirId;
+                            owned.KeyCloakId = keycloak;
+                            owned.IsEnabled = row.Bool("IsEnabled");
+                            owned.FirstName = row.Text("FirstName") ?? "";
+                            owned.LastName = row.Text("LastName") ?? "";
+                            owned.Email = row.Text("Email") ?? "";
+                            owned.Gender = row.Int("Gender") is { } gender ? (Gender)gender : Gender.Other;
+                            owned.BadgeNumber = row.Text("BadgeNumber");
+                            owned.LastLogin = row.Date("LastLogin");
+                            owned.HomeLocationId = await session.ResolveIntAsync(
+                                "Location",
+                                row.Int("HomeLocationId"),
+                                ct
+                            );
+                            owned.Rank = rank?.Code;
+                            owned.EmployeeNumber = null;
+                            owned.PendingRegistration = false;
+                            owned.Photo = row.Bytes("Photo");
+                            var photoDate = row.Date("LastPhotoUpdate");
+                            owned.LastPhotoUpdate =
+                                owned.Photo is null ? null
+                                : photoDate is null || photoDate <= DateTimeOffset.MinValue ? session.Now
+                                : photoDate;
+                            owned.UpdatedOn = session.Now;
+                            // TrainingProfileId belongs exclusively to Training, never MyTeam.
+                        }))
                     {
                         if (outcomeReason is not null)
                             session.Outcome("User", row.Id, "MigratedWithDifference", outcomeReason);
@@ -523,38 +514,27 @@ public sealed class SsMyTeamWriter(UnifiedDbContext db, SsLeaveWriter leaveWrite
                             Expiry = row.Date("ExpiryDate"),
                         }
                     );
-                    if (
-                        await session.ReplayAsync(
-                            "UserRole",
-                            row,
-                            hash,
-                            false,
-                            ct,
-                            async () =>
-                            {
-                                var id = int.Parse(await session.ResolveAsync("UserRole", row.Id, ct));
-                                var owned = await db.UserRoles.SingleAsync(x => x.Id == id, ct);
-                                owned.UserId = Guid.Parse(
-                                    await session.ResolveAsync("User", row.Guid("UserId")?.ToString(), ct)
-                                );
-                                owned.RoleId =
-                                    await session.ResolveIntAsync("Role", row.Int("RoleId"), ct)
-                                    ?? throw new SsReject("MissingRole");
-                                owned.EffectiveDate =
-                                    row.Date("EffectiveDate") ?? throw new SsReject("MissingEffectiveDate");
-                                owned.ExpiryDate = row.Date("ExpiryDate");
-                                owned.ExpiryReason = row.Text("ExpiryReason");
-                                owned.UpdatedOn = session.Now;
-                            }
-                        )
-                    )
+                    if (await session.ReplayAsync("UserRole", row, hash, false, ct, async () =>
+                        {
+                            var id = int.Parse(await session.ResolveAsync("UserRole", row.Id, ct));
+                            var owned = await db.UserRoles.SingleAsync(x => x.Id == id, ct);
+                            owned.UserId = Guid.Parse(
+                                await session.ResolveAsync("User", row.Guid("UserId")?.ToString(), ct)
+                            );
+                            owned.RoleId = await session.ResolveIntAsync("Role", row.Int("RoleId"), ct)
+                                ?? throw new SsReject("MissingRole");
+                            owned.EffectiveDate = row.Date("EffectiveDate")
+                                ?? throw new SsReject("MissingEffectiveDate");
+                            owned.ExpiryDate = row.Date("ExpiryDate");
+                            owned.ExpiryReason = row.Text("ExpiryReason");
+                            owned.UpdatedOn = session.Now;
+                        }))
                         return;
                     var target = session.Stamp(
                         new UserRole
                         {
                             UserId = Guid.Parse(await session.ResolveAsync("User", row.Guid("UserId")?.ToString(), ct)),
-                            RoleId =
-                                await session.ResolveIntAsync("Role", row.Int("RoleId"), ct)
+                            RoleId = await session.ResolveIntAsync("Role", row.Int("RoleId"), ct)
                                 ?? throw new SsReject("MissingRole"),
                             EffectiveDate = row.Date("EffectiveDate") ?? throw new SsReject("MissingEffectiveDate"),
                             ExpiryDate = row.Date("ExpiryDate"),
@@ -591,37 +571,26 @@ public sealed class SsMyTeamWriter(UnifiedDbContext db, SsLeaveWriter leaveWrite
                             Expiry = row.Date("ExpiryDate"),
                         }
                     );
-                    if (
-                        await session.ReplayAsync(
-                            "SheriffActingRank",
-                            row,
-                            hash,
-                            false,
-                            ct,
-                            async () =>
-                            {
-                                var id = int.Parse(await session.ResolveAsync("SheriffActingRank", row.Id, ct));
-                                var owned = await db.UserActingPositions.SingleAsync(x => x.Id == id, ct);
-                                var position =
-                                    await ResolveRankAsync(row.Text("Rank"), rows, session, ct)
-                                    ?? throw new SsReject("MissingRank");
-                                owned.UserId = Guid.Parse(
-                                    await session.ResolveAsync("User", row.Guid("SheriffId")?.ToString(), ct)
-                                );
-                                owned.PositionTypeId = position.Id;
-                                owned.StartAtUtc = dates.Start;
-                                owned.EndAtUtc = dates.End;
-                                owned.Timezone = timezone;
-                                owned.Comment = row.Text("Comment");
-                                owned.ExpiryAtUtc = row.Date("ExpiryDate");
-                                owned.ExpiryReason = row.Text("ExpiryReason");
-                                owned.UpdatedOn = session.Now;
-                            }
-                        )
-                    )
+                    if (await session.ReplayAsync("SheriffActingRank", row, hash, false, ct, async () =>
+                        {
+                            var id = int.Parse(await session.ResolveAsync("SheriffActingRank", row.Id, ct));
+                            var owned = await db.UserActingPositions.SingleAsync(x => x.Id == id, ct);
+                            var position = await ResolveRankAsync(row.Text("Rank"), rows, session, ct)
+                                ?? throw new SsReject("MissingRank");
+                            owned.UserId = Guid.Parse(
+                                await session.ResolveAsync("User", row.Guid("SheriffId")?.ToString(), ct)
+                            );
+                            owned.PositionTypeId = position.Id;
+                            owned.StartAtUtc = dates.Start;
+                            owned.EndAtUtc = dates.End;
+                            owned.Timezone = timezone;
+                            owned.Comment = row.Text("Comment");
+                            owned.ExpiryAtUtc = row.Date("ExpiryDate");
+                            owned.ExpiryReason = row.Text("ExpiryReason");
+                            owned.UpdatedOn = session.Now;
+                        }))
                         return;
-                    var rank =
-                        await ResolveRankAsync(row.Text("Rank"), rows, session, ct)
+                    var rank = await ResolveRankAsync(row.Text("Rank"), rows, session, ct)
                         ?? throw new SsReject("MissingRank");
                     var target = session.Stamp(
                         new UserActingPosition
@@ -663,8 +632,7 @@ public sealed class SsMyTeamWriter(UnifiedDbContext db, SsLeaveWriter leaveWrite
                         throw new SsReject("EmptyInterval");
                     var zone = SsWriteSession.Timezone(row, false);
                     var userId = Guid.Parse(await session.ResolveAsync("User", row.Guid("SheriffId")?.ToString(), ct));
-                    var destination =
-                        await session.ResolveIntAsync("Location", row.Int("LocationId"), ct)
+                    var destination = await session.ResolveIntAsync("Location", row.Int("LocationId"), ct)
                         ?? throw new SsReject("MissingAwayLocation");
                     var user = await db.Users.SingleAsync(x => x.Id == userId, ct);
                     var location = await db.Locations.SingleAsync(x => x.Id == destination, ct);
@@ -683,43 +651,30 @@ public sealed class SsMyTeamWriter(UnifiedDbContext db, SsLeaveWriter leaveWrite
                             Expiry = row.Date("ExpiryDate"),
                         }
                     );
-                    if (
-                        await session.ReplayAsync(
-                            "SheriffAwayLocation",
-                            row,
-                            hash,
-                            false,
-                            ct,
-                            async () =>
-                            {
-                                var id = int.Parse(await session.ResolveAsync("SheriffAwayLocation", row.Id, ct));
-                                var owned = await db
-                                    .LoanOutEntries.Include(x => x.Event)
-                                    .Include(x => x.Users)
-                                    .SingleAsync(x => x.Id == id, ct);
-                                if (owned.Users.Count != 1)
-                                    throw new SsReject("AmbiguousOwnedAwayUsers");
-                                owned.Users.Single().UserId = userId;
-                                owned.LoanOutLocationId = destination;
-                                owned.UpdatedOn = session.Now;
-                                var e = owned.Event!;
-                                e.Title = $"Away - {location.Name}";
-                                e.Description = row.Text("Comment");
-                                e.StartAtUtc = dates.Start;
-                                e.EndAtUtc = dates.End;
-                                e.TimeZoneId = zone;
-                                e.LocationId = user.HomeLocationId;
-                                e.StatusTypeCode = SsLeaveWriter.EventStatus(
-                                    dates.Start,
-                                    fallback,
-                                    row.Date("ExpiryDate")
-                                );
-                                e.CancelledAt = row.Date("ExpiryDate");
-                                e.CancellationReason = row.Text("ExpiryReason");
-                                e.UpdatedOn = session.Now;
-                            }
-                        )
-                    )
+                    if (await session.ReplayAsync("SheriffAwayLocation", row, hash, false, ct, async () =>
+                        {
+                            var id = int.Parse(await session.ResolveAsync("SheriffAwayLocation", row.Id, ct));
+                            var owned = await db
+                                .LoanOutEntries.Include(x => x.Event)
+                                .Include(x => x.Users)
+                                .SingleAsync(x => x.Id == id, ct);
+                            if (owned.Users.Count != 1)
+                                throw new SsReject("AmbiguousOwnedAwayUsers");
+                            owned.Users.Single().UserId = userId;
+                            owned.LoanOutLocationId = destination;
+                            owned.UpdatedOn = session.Now;
+                            var e = owned.Event!;
+                            e.Title = $"Away - {location.Name}";
+                            e.Description = row.Text("Comment");
+                            e.StartAtUtc = dates.Start;
+                            e.EndAtUtc = dates.End;
+                            e.TimeZoneId = zone;
+                            e.LocationId = user.HomeLocationId;
+                            e.StatusTypeCode = SsLeaveWriter.EventStatus(dates.Start, fallback, row.Date("ExpiryDate"));
+                            e.CancelledAt = row.Date("ExpiryDate");
+                            e.CancellationReason = row.Text("ExpiryReason");
+                            e.UpdatedOn = session.Now;
+                        }))
                         return;
                     // Current Unified consumes away intervals through LoanOutEntry, not the removed
                     // UserAwayLocations table. Do not call CreateLoanOutEntryAsync: it forces all-day

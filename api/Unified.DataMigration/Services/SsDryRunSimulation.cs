@@ -367,8 +367,7 @@ internal sealed class SsDryRunSimulation(
         {
             var metadata = db.Model.GetEntityTypes().First(x => x.GetTableName() == table);
             var store = Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.Table(table, metadata.GetSchema());
-            var keys =
-                metadata.FindPrimaryKey()?.Properties.Select(x => "t." + Q(x.GetColumnName(store)!)).ToArray()
+            var keys = metadata.FindPrimaryKey()?.Properties.Select(x => "t." + Q(x.GetColumnName(store)!)).ToArray()
                 ?? throw new SsReject("SimulationUnkeyedTableUnsupported");
             var json =
                 table == "Users"

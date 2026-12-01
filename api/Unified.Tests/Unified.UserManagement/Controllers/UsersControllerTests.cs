@@ -486,10 +486,7 @@ public class UsersControllerTests
     public async Task UploadPhoto_Should_Return_Ok_With_Updated_User()
     {
         // Arrange
-        var updatedUser = CreateUserResponse("Jane", "Doe") with
-        {
-            PhotoUrl = "/api/users/jane/photo",
-        };
+        var updatedUser = CreateUserResponse("Jane", "Doe") with { PhotoUrl = "/api/users/jane/photo" };
         var fakeService = new FakeUserService { UploadPhotoResult = updatedUser };
         var controller = CreateController(fakeService);
         var photoBytes = MinimalJpeg();

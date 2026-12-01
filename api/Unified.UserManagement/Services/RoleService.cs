@@ -97,11 +97,10 @@ public sealed class RoleService(
             request.PermissionIds.Count
         );
 
-        var role =
-            await DB
-                .Roles.Include(r => r.RolePermissions)
-                .WhereActive()
-                .FirstOrDefaultAsync(r => r.Id == request.Id, cancellationToken)
+        var role = await DB
+            .Roles.Include(r => r.RolePermissions)
+            .WhereActive()
+            .FirstOrDefaultAsync(r => r.Id == request.Id, cancellationToken)
             ?? throw new KeyNotFoundException($"Role {request.Id} not found.");
 
         if (role.ConcurrencyToken != request.ConcurrencyToken)
@@ -166,8 +165,9 @@ public sealed class RoleService(
 
         logger.LogInformation("Deleting role {RoleId}", roleIdToDelete);
 
-        var roleToDelete =
-            await DB.Roles.WhereActive().FirstOrDefaultAsync(r => r.Id == roleIdToDelete, cancellationToken)
+        var roleToDelete = await DB
+            .Roles.WhereActive()
+            .FirstOrDefaultAsync(r => r.Id == roleIdToDelete, cancellationToken)
             ?? throw new KeyNotFoundException($"Role {roleIdToDelete} not found.");
         var activeAssignments = await DB
             .UserRoles.Where(ur => ur.RoleId == roleIdToDelete && (ur.ExpiryDate == null || ur.ExpiryDate > now))

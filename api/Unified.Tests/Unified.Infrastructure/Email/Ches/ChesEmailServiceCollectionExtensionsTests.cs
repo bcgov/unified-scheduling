@@ -23,25 +23,19 @@ public sealed class ChesEmailServiceCollectionExtensionsTests
         services.AddChesEmail(configuration);
         using var provider = services.BuildServiceProvider();
 
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.ServiceType == typeof(IEmailService)
-                && descriptor.ImplementationType == typeof(ChesEmailService)
-                && descriptor.Lifetime == ServiceLifetime.Transient
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IEmailService)
+            && descriptor.ImplementationType == typeof(ChesEmailService)
+            && descriptor.Lifetime == ServiceLifetime.Transient
         );
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.ServiceType == typeof(IChesAccessTokenProvider)
-                && descriptor.ImplementationType == typeof(ChesAccessTokenProvider)
-                && descriptor.Lifetime == ServiceLifetime.Singleton
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IChesAccessTokenProvider)
+            && descriptor.ImplementationType == typeof(ChesAccessTokenProvider)
+            && descriptor.Lifetime == ServiceLifetime.Singleton
         );
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.ServiceType == typeof(ChesEmailMessagePreparer)
-                && descriptor.Lifetime == ServiceLifetime.Singleton
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(ChesEmailMessagePreparer)
+            && descriptor.Lifetime == ServiceLifetime.Singleton
         );
         Assert.Equal("sender@example.com", provider.GetRequiredService<IOptions<ChesOptions>>().Value.SenderEmail);
     }

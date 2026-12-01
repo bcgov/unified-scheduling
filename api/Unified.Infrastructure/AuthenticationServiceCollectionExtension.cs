@@ -63,8 +63,8 @@ public static class AuthenticationServiceCollectionExtension
             return;
         }
 
-        var externalSubject =
-            cookieCtx.Principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? cookieCtx.Principal.FindFirstValue("sub");
+        var externalSubject = cookieCtx.Principal.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? cookieCtx.Principal.FindFirstValue("sub");
         if (string.IsNullOrWhiteSpace(externalSubject))
         {
             cookieCtx.RejectPrincipal();

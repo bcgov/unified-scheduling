@@ -277,30 +277,24 @@ public sealed class TrainingConflictLifecycleTests : IAsyncLifetime
             )
             .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, matching.Count);
-        Assert.All(
-            matching,
-            item =>
-            {
-                Assert.NotNull(item.InvalidatedOn);
-                Assert.Equal(item.InvalidatedOn, item.UpdatedOn);
-                Assert.Equal(ActorId, item.CreatedById);
-            }
-        );
+        Assert.All(matching, item =>
+        {
+            Assert.NotNull(item.InvalidatedOn);
+            Assert.Equal(item.InvalidatedOn, item.UpdatedOn);
+            Assert.Equal(ActorId, item.CreatedById);
+        });
         var matchingIds = matching.Select(item => item.Id).ToList();
         var unrelated = await _db
             .CalendarConflictOverrides.Where(item => !matchingIds.Contains(item.Id))
             .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, unrelated.Count);
-        Assert.All(
-            unrelated,
-            item =>
-            {
-                Assert.Null(item.InvalidatedOn);
-                Assert.Null(item.UpdatedOn);
-                Assert.Equal(ActorId, item.CreatedById);
-                Assert.Equal(createdOn, item.CreatedOn);
-            }
-        );
+        Assert.All(unrelated, item =>
+        {
+            Assert.Null(item.InvalidatedOn);
+            Assert.Null(item.UpdatedOn);
+            Assert.Equal(ActorId, item.CreatedById);
+            Assert.Equal(createdOn, item.CreatedOn);
+        });
 
         if (!delete)
         {

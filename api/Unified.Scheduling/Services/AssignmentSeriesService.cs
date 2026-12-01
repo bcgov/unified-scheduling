@@ -188,14 +188,13 @@ public sealed class AssignmentSeriesService(
                         .ToList()
                     : null;
 
-            var assignmentSeries =
-                await calendarEventSeriesService.UpdateEventAsync(
-                    request,
-                    entity,
-                    SchedulingConstants.SourceModule,
-                    SchedulingConstants.AssignmentEventTypeCode,
-                    cancellationToken: cancellationToken
-                ) ?? throw new InvalidOperationException("Failed to update assignment series.");
+            var assignmentSeries = await calendarEventSeriesService.UpdateEventAsync(
+                request,
+                entity,
+                SchedulingConstants.SourceModule,
+                SchedulingConstants.AssignmentEventTypeCode,
+                cancellationToken: cancellationToken
+            ) ?? throw new InvalidOperationException("Failed to update assignment series.");
 
             if (updatePlan.RegenerateEntries)
             {
@@ -418,10 +417,9 @@ public sealed class AssignmentSeriesService(
         CancellationToken cancellationToken
     )
     {
-        var definition =
-            await db
-                .AssignmentDefinitions.Include(item => item.Location)
-                .SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
+        var definition = await db
+            .AssignmentDefinitions.Include(item => item.Location)
+            .SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
             ?? throw new KeyNotFoundException($"Assignment definition {id} not found.");
         var timeZone = timeZoneService.ResolveRequired(definition.Location.Timezone);
         var assignmentDate = DateOnly.FromDateTime(timeZoneService.ToLocalUnspecified(startAtUtc, timeZone));

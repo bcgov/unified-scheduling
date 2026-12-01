@@ -362,8 +362,7 @@ public sealed class SsRollbackService(UnifiedDbContext db, SsRollbackJournal cry
         );
         relations = JsonSerializer.Deserialize<List<Relation>>(relationJson!)!;
         var runs = await db.DataMigrationRuns.AsNoTracking().Where(x => x.Source == "SS").ToListAsync(ct);
-        var run =
-            runs.SingleOrDefault(x => x.Id == runId)
+        var run = runs.SingleOrDefault(x => x.Id == runId)
             ?? throw new InvalidOperationException("SS rollback run was not found.");
         // Lock all mapped tables so FK discovery and digest revalidation also fence ordinary writers.
         foreach (var table in Tables.Values.OrderBy(x => x.Id, StringComparer.Ordinal))

@@ -14,8 +14,7 @@ public sealed class AesGcmXmlDecryptor(IServiceProvider services) : IXmlDecrypto
     {
         ArgumentNullException.ThrowIfNull(encryptedElement);
 
-        var value =
-            encryptedElement.Element("value")?.Value
+        var value = encryptedElement.Element("value")?.Value
             ?? throw new CryptographicException("Encrypted Data Protection key has no value.");
         var options = services.GetRequiredService<IOptions<DataProtectionOptions>>().Value;
         var key = Convert.FromBase64String(options.EncryptionKey);

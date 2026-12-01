@@ -24,12 +24,10 @@ public sealed class StatsModuleTests
             .ToArray();
 
         // Assert
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(IStatGroupService)
-                && descriptor.ImplementationType == typeof(StatGroupService)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(IStatGroupService)
+            && descriptor.ImplementationType == typeof(StatGroupService)
         );
         Assert.Contains("api/stats/groups", statsRoutes);
     }

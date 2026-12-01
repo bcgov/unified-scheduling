@@ -170,14 +170,11 @@ public sealed class LoanOutSeriesServiceTests : IAsyncLifetime
         Assert.All(_db.Events, eventEntity => Assert.True(eventEntity.AllDay));
         Assert.Equal(LoanOutConstants.SourceModule, series.EventSeries!.Events.First().SourceModule);
         Assert.Equal(UserA, Assert.Single(series.Users).UserId);
-        Assert.All(
-            series.LoanOutEntries,
-            entry =>
-            {
-                Assert.Equal(10, entry.LoanOutLocationId);
-                Assert.Equal(UserA, Assert.Single(entry.Users).UserId);
-            }
-        );
+        Assert.All(series.LoanOutEntries, entry =>
+        {
+            Assert.Equal(10, entry.LoanOutLocationId);
+            Assert.Equal(UserA, Assert.Single(entry.Users).UserId);
+        });
     }
 
     [Fact]

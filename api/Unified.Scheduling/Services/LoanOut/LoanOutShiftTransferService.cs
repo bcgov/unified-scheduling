@@ -54,8 +54,7 @@ public sealed class LoanOutShiftTransferService(
     {
         if (series.LoanOutEntries.Count == 0)
             return false;
-        var eventSeries =
-            series.EventSeries
+        var eventSeries = series.EventSeries
             ?? throw new InvalidOperationException("The loan-out series must include its EventSeries.");
         var lastOccurrence = recurrenceExpander
             .ExpandAllBounded(eventSeries, 400)

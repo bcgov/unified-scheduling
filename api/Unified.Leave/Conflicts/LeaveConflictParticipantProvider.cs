@@ -91,7 +91,8 @@ public sealed class LeaveConflictParticipantProvider(UnifiedDbContext db) : ICal
         IQueryable<LeaveEntryUser> users,
         int? locationId,
         CancellationToken cancellationToken
-    ) => (
+    ) =>
+        (
             await users
                 .Select(user => new CalendarConflictParticipant(
                     user.LeaveEntry!.EventId.ToString(),
@@ -113,5 +114,7 @@ public sealed class LeaveConflictParticipantProvider(UnifiedDbContext db) : ICal
                     user.LeaveEntry.Event.EventTypeCode
                 ))
                 .ToListAsync(cancellationToken)
-        ).DistinctBy(participant => (participant.Identity, participant.ResourceId)).ToList();
+        )
+            .DistinctBy(participant => (participant.Identity, participant.ResourceId))
+            .ToList();
 }

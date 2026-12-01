@@ -33,8 +33,8 @@ public sealed class SchedulingLeaveEventMapper(
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        var eventEntity =
-            entry.Event ?? throw new InvalidOperationException($"Leave entry {entry.Id} has no associated event.");
+        var eventEntity = entry.Event
+            ?? throw new InvalidOperationException($"Leave entry {entry.Id} has no associated event.");
 
         return eventEntity.Adapt<LeaveCalendarEvent>(LeaveCalendarEventMappingConfig) with
         {

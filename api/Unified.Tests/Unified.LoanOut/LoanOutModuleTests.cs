@@ -76,25 +76,20 @@ public sealed class LoanOutModuleTests
     private static void AssertScoped<TService, TImplementation>(IServiceCollection services)
         where TService : class
         where TImplementation : class, TService =>
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && (
-                    descriptor.ImplementationType == typeof(TImplementation)
-                    || descriptor.ImplementationFactory is not null
-                )
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && (
+                descriptor.ImplementationType == typeof(TImplementation) || descriptor.ImplementationFactory is not null
+            )
         );
 
     private static void AssertScopedSelf<TService>(IServiceCollection services)
         where TService : class =>
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TService)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TService)
         );
 
     private static IConfiguration CreateConfiguration(string? enabled, string? calendarEnabled = "True") =>

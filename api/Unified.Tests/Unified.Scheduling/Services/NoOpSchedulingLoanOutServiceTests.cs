@@ -19,9 +19,8 @@ public sealed class NoOpSchedulingLoanOutServiceTests
         Assert.Equal(2, results.Count);
         Assert.All(results, result => Assert.Equal(users, result));
         Assert.Empty(await service.GetAssignableUserIdsByOccurrenceAsync(users, [], null, null, ct));
-        Assert.All(
-            await service.GetAssignableUserIdsByOccurrenceAsync([], assignments, 5, "UTC", ct),
-            result => Assert.Empty(result)
+        Assert.All(await service.GetAssignableUserIdsByOccurrenceAsync([], assignments, 5, "UTC", ct), result =>
+            Assert.Empty(result)
         );
     }
 

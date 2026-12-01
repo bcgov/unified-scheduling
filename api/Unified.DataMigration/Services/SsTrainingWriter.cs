@@ -192,9 +192,11 @@ public sealed class SsTrainingWriter(UnifiedDbContext db)
                                     owned.ExpiryDate
                                 );
                                 var resolvedUser = Guid.Parse(await session.ResolveAsync("User", sourceUser, ct));
-                                var resolvedCourse =
-                                    await session.ResolveIntAsync("Training", row.Int("TrainingTypeId"), ct)
-                                    ?? throw new SsReject("MissingTraining");
+                                var resolvedCourse = await session.ResolveIntAsync(
+                                    "Training",
+                                    row.Int("TrainingTypeId"),
+                                    ct
+                                ) ?? throw new SsReject("MissingTraining");
                                 if (owned.UserId != resolvedUser || owned.TrainingId != resolvedCourse)
                                 {
                                     await db.Database.ExecuteSqlRawAsync(
@@ -235,8 +237,7 @@ public sealed class SsTrainingWriter(UnifiedDbContext db)
                     )
                         return;
                     var userId = Guid.Parse(await session.ResolveAsync("User", sourceUser, ct));
-                    var courseId =
-                        await session.ResolveIntAsync("Training", row.Int("TrainingTypeId"), ct)
+                    var courseId = await session.ResolveIntAsync("Training", row.Int("TrainingTypeId"), ct)
                         ?? throw new SsReject("MissingTraining");
                     var course = await db.Trainings.SingleAsync(x => x.Id == courseId, ct);
                     var notes = SsTrainingRules.MappedNotes(row, course.Code);

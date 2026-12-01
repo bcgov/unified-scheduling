@@ -19,9 +19,8 @@ public sealed class ScheduleDistributionRenderingOptionsValidatorTests
         var result = _validator.Validate(null, new ScheduleDistributionRenderingOptions());
 
         Assert.True(result.Failed);
-        Assert.Contains(
-            result.Failures,
-            failure => failure.Contains(nameof(ScheduleDistributionRenderingOptions.FrontendBaseUrl))
+        Assert.Contains(result.Failures, failure =>
+            failure.Contains(nameof(ScheduleDistributionRenderingOptions.FrontendBaseUrl))
         );
     }
 
@@ -51,9 +50,8 @@ public sealed class ScheduleDistributionRenderingOptionsValidatorTests
         );
 
         Assert.True(result.Failed);
-        Assert.Contains(
-            result.Failures,
-            failure => failure.Contains(nameof(ScheduleDistributionRenderingOptions.MaximumConcurrentRenders))
+        Assert.Contains(result.Failures, failure =>
+            failure.Contains(nameof(ScheduleDistributionRenderingOptions.MaximumConcurrentRenders))
         );
     }
 

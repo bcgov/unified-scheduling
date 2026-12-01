@@ -188,8 +188,7 @@ internal sealed class SsEfSessionBackend(UnifiedDbContext db, SsWriteSession ses
     // to other owners' columns as drift rather than overwriting them.
     public async Task<string> TargetVersionAsync(string targetType, object targetId, bool locked, CancellationToken ct)
     {
-        var metadata =
-            db.Model.GetEntityTypes().SingleOrDefault(x => x.ClrType.Name == targetType)
+        var metadata = db.Model.GetEntityTypes().SingleOrDefault(x => x.ClrType.Name == targetType)
             ?? throw new SsReject("UnknownTargetType");
         var pk = metadata.FindPrimaryKey()!.Properties.Single();
         var key =
@@ -199,8 +198,9 @@ internal sealed class SsEfSessionBackend(UnifiedDbContext db, SsWriteSession ses
         var table = $"\"{session.SimulationSchema ?? metadata.GetSchema() ?? "public"}\".\"{metadata.GetTableName()}\"";
         var sql =
             $"SELECT xmin::text AS \"Value\" FROM {table} WHERE \"{pk.Name}\" = @key{(locked ? " FOR UPDATE" : "")}";
-        var version =
-            await db.Database.SqlQueryRaw<string>(sql, new NpgsqlParameter("key", key)).SingleOrDefaultAsync(ct)
+        var version = await db
+            .Database.SqlQueryRaw<string>(sql, new NpgsqlParameter("key", key))
+            .SingleOrDefaultAsync(ct)
             ?? throw new SsReject("MissingCrosswalkTarget");
         var target = await db.FindAsync(metadata.ClrType, [key], ct) ?? throw new SsReject("MissingCrosswalkTarget");
         if (locked)
@@ -242,8 +242,7 @@ internal sealed class SsEfSessionBackend(UnifiedDbContext db, SsWriteSession ses
         CancellationToken ct
     )
     {
-        var metadata =
-            db.Model.GetEntityTypes().SingleOrDefault(x => x.ClrType.Name == targetType)
+        var metadata = db.Model.GetEntityTypes().SingleOrDefault(x => x.ClrType.Name == targetType)
             ?? throw new SsReject("UnknownTargetType");
         var pkType = metadata.FindPrimaryKey()!.Properties.Single().ClrType;
         var key =

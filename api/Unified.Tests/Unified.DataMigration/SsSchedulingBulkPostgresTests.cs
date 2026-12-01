@@ -1277,11 +1277,9 @@ public sealed class SsSchedulingBulkPostgresTests : IAsyncLifetime
         // Rows migrated earlier and now rejected keep their crosswalk, so only the duplicate checks apply here.
         await AssertNoDuplicatesOrOrphansAsync(clone, ct, rejectedOwnNothing: false);
         var afterThird = await RecordRowsAsync(clone, ct);
-        Assert.Contains(
-            afterThird,
-            x =>
-                x.StartsWith("Shift:900002|", StringComparison.Ordinal)
-                && x.EndsWith("|2026-11-21T00:00:00Z", StringComparison.Ordinal)
+        Assert.Contains(afterThird, x =>
+            x.StartsWith("Shift:900002|", StringComparison.Ordinal)
+            && x.EndsWith("|2026-11-21T00:00:00Z", StringComparison.Ordinal)
         );
         var settled = await RunAsync(clone, ct);
         await AssertNoTechnicalFailureAsync(clone, settled, ct);
@@ -1387,9 +1385,8 @@ public sealed class SsSchedulingBulkPostgresTests : IAsyncLifetime
             if (label == "changed captured component")
             {
                 Assert.Contains("Shift:910031", expectedRebound);
-                Assert.Contains(
-                    expectedJournal,
-                    x => x.Table == "ShiftEntries" && x.Operation == "D" && x.BeforeImage is not null
+                Assert.Contains(expectedJournal, x =>
+                    x.Table == "ShiftEntries" && x.Operation == "D" && x.BeforeImage is not null
                 );
             }
             return actualRun;
@@ -1439,7 +1436,8 @@ public sealed class SsSchedulingBulkPostgresTests : IAsyncLifetime
         VALUES (910041,'2026-11-16T15:00Z','2026-11-16T18:00Z',900000,'2026-11-22Z','11111111-1111-4111-8111-111111111111','Etc/UTC',0,'round 4 overlap');
         """;
 
-    private static async Task<Dictionary<string, string>> TargetKeysAsync(Clone clone, CancellationToken ct) => (
+    private static async Task<Dictionary<string, string>> TargetKeysAsync(Clone clone, CancellationToken ct) =>
+        (
             await TextRowsAsync(
                 clone,
                 """
@@ -1449,7 +1447,9 @@ public sealed class SsSchedulingBulkPostgresTests : IAsyncLifetime
                 """,
                 ct
             )
-        ).Select(x => x.Split('|')).ToDictionary(x => x[0], x => x[1]);
+        )
+            .Select(x => x.Split('|'))
+            .ToDictionary(x => x[0], x => x[1]);
 
     // Legacy rows that existed before the round and now point at a different (or no) target.
     private static List<string> Rebound(Dictionary<string, string> before, Dictionary<string, string> after) =>
@@ -2664,45 +2664,45 @@ public sealed class SsSchedulingBulkPostgresTests : IAsyncLifetime
             var sql in new[]
             {
                 """
-                    SELECT COUNT(*) FROM (SELECT 1 FROM "DataMigrationRecords"
-                    GROUP BY "Source","EntityType","LegacyId" HAVING COUNT(*) > 1) d
-                    """,
+                SELECT COUNT(*) FROM (SELECT 1 FROM "DataMigrationRecords"
+                GROUP BY "Source","EntityType","LegacyId" HAVING COUNT(*) > 1) d
+                """,
                 // Every crosswalked business target exists.
                 """
-                    SELECT COUNT(*) FROM "DataMigrationRecords" r WHERE r."Source"='SS' AND NOT r."IsDeleted" AND (
-                      (r."TargetType"='ShiftEntry' AND NOT EXISTS (SELECT 1 FROM "ShiftEntries" t WHERE t."Id"::text=r."TargetKey"))
-                      OR (r."TargetType"='AssignmentEntry' AND NOT EXISTS (SELECT 1 FROM "AssignmentEntries" t WHERE t."Id"::text=r."TargetKey"))
-                      OR (r."TargetType"='AssignmentDefinition' AND NOT EXISTS (SELECT 1 FROM "AssignmentDefinitions" t WHERE t."Id"::text=r."TargetKey"))
-                      OR (r."TargetType"='CourtRoom' AND NOT EXISTS (SELECT 1 FROM "CourtRooms" t WHERE t."Id"::text=r."TargetKey")))
-                    """,
+                SELECT COUNT(*) FROM "DataMigrationRecords" r WHERE r."Source"='SS' AND NOT r."IsDeleted" AND (
+                  (r."TargetType"='ShiftEntry' AND NOT EXISTS (SELECT 1 FROM "ShiftEntries" t WHERE t."Id"::text=r."TargetKey"))
+                  OR (r."TargetType"='AssignmentEntry' AND NOT EXISTS (SELECT 1 FROM "AssignmentEntries" t WHERE t."Id"::text=r."TargetKey"))
+                  OR (r."TargetType"='AssignmentDefinition' AND NOT EXISTS (SELECT 1 FROM "AssignmentDefinitions" t WHERE t."Id"::text=r."TargetKey"))
+                  OR (r."TargetType"='CourtRoom' AND NOT EXISTS (SELECT 1 FROM "CourtRooms" t WHERE t."Id"::text=r."TargetKey")))
+                """,
                 // No duplicate shift users / assignment links / link users.
                 """
-                    SELECT COUNT(*) FROM (SELECT 1 FROM "ShiftEntryUsers" GROUP BY "ShiftEntryId","UserId" HAVING COUNT(*) > 1) d
-                    """,
+                SELECT COUNT(*) FROM (SELECT 1 FROM "ShiftEntryUsers" GROUP BY "ShiftEntryId","UserId" HAVING COUNT(*) > 1) d
+                """,
                 """
-                    SELECT COUNT(*) FROM (SELECT 1 FROM "ShiftAssignmentEntries"
-                    GROUP BY "ShiftEntryId","AssignmentEntryId" HAVING COUNT(*) > 1) d
-                    """,
+                SELECT COUNT(*) FROM (SELECT 1 FROM "ShiftAssignmentEntries"
+                GROUP BY "ShiftEntryId","AssignmentEntryId" HAVING COUNT(*) > 1) d
+                """,
                 """
-                    SELECT COUNT(*) FROM (SELECT 1 FROM "ShiftAssignmentEntryUsers"
-                    GROUP BY "ShiftAssignmentEntryId","UserId" HAVING COUNT(*) > 1) d
-                    """,
+                SELECT COUNT(*) FROM (SELECT 1 FROM "ShiftAssignmentEntryUsers"
+                GROUP BY "ShiftAssignmentEntryId","UserId" HAVING COUNT(*) > 1) d
+                """,
                 // Rejected/failed Duty or DutySlot sources own no target (no half graph).
                 """
-                    SELECT COUNT(*) FROM "DataMigrationRecords" r JOIN LATERAL (
-                      SELECT o."Outcome" FROM "DataMigrationOutcomes" o JOIN "DataMigrationRuns" u ON u."Id"=o."RunId"
-                      WHERE o."EntityType"=r."EntityType" AND o."LegacyId"=r."LegacyId" AND u."Job"='Scheduling'
-                      ORDER BY u."StartedOn" DESC LIMIT 1) last ON true
-                    WHERE r."EntityType" IN ('Duty','DutySlot','Shift') AND r."CreatedByRunId" IN
-                      (SELECT "Id" FROM "DataMigrationRuns" WHERE "Job"='Scheduling')
-                      AND last."Outcome" IN ('Rejected','Failed') AND NOT r."IsDeleted"
-                    """,
+                SELECT COUNT(*) FROM "DataMigrationRecords" r JOIN LATERAL (
+                  SELECT o."Outcome" FROM "DataMigrationOutcomes" o JOIN "DataMigrationRuns" u ON u."Id"=o."RunId"
+                  WHERE o."EntityType"=r."EntityType" AND o."LegacyId"=r."LegacyId" AND u."Job"='Scheduling'
+                  ORDER BY u."StartedOn" DESC LIMIT 1) last ON true
+                WHERE r."EntityType" IN ('Duty','DutySlot','Shift') AND r."CreatedByRunId" IN
+                  (SELECT "Id" FROM "DataMigrationRuns" WHERE "Job"='Scheduling')
+                  AND last."Outcome" IN ('Rejected','Failed') AND NOT r."IsDeleted"
+                """,
                 // Events owned by nothing (orphaned by a partial graph).
                 """
-                    SELECT COUNT(*) FROM "Events" e WHERE e."SourceModule"='scheduling'
-                    AND NOT EXISTS (SELECT 1 FROM "ShiftEntries" s WHERE s."EventId"=e."Id")
-                    AND NOT EXISTS (SELECT 1 FROM "AssignmentEntries" a WHERE a."EventId"=e."Id")
-                    """,
+                SELECT COUNT(*) FROM "Events" e WHERE e."SourceModule"='scheduling'
+                AND NOT EXISTS (SELECT 1 FROM "ShiftEntries" s WHERE s."EventId"=e."Id")
+                AND NOT EXISTS (SELECT 1 FROM "AssignmentEntries" a WHERE a."EventId"=e."Id")
+                """,
             }
         )
         {
@@ -2878,36 +2878,27 @@ public sealed class SsSchedulingBulkPostgresTests : IAsyncLifetime
         var seriesOwners = rows[typeof(AssignmentSeries)]
             .GroupBy(x => x.Value["EventSeriesId"].GetInt64())
             .ToDictionary(x => x.Key, x => Known(typeof(AssignmentSeries), x.First().Key) + "/EventSeries");
-        Label(
-            typeof(EventSeries),
-            r =>
-                seriesOwners.GetValueOrDefault(r["Id"].GetInt64())
-                ?? $"EventSeries:{Text(r["Title"])}@{Text(r["StartAtUtc"])}"
+        Label(typeof(EventSeries), r =>
+            seriesOwners.GetValueOrDefault(r["Id"].GetInt64())
+            ?? $"EventSeries:{Text(r["Title"])}@{Text(r["StartAtUtc"])}"
         );
         // Unowned events (receipt-less entries) fall back to content.
         foreach (var (id, row) in rows[typeof(Event)].Where(x => !labels[typeof(Event)].ContainsKey(x.Key)))
             if (eventOwners.TryGetValue(id, out var label))
                 labels[typeof(Event)][id] = label;
-        Label(
-            typeof(Event),
-            r =>
-                $"Event:{Text(r["Title"])}@{Text(r["StartAtUtc"])}-{Text(r["EndAtUtc"])}:{Ref(typeof(EventSeries), r["EventSeriesId"])}"
+        Label(typeof(Event), r =>
+            $"Event:{Text(r["Title"])}@{Text(r["StartAtUtc"])}-{Text(r["EndAtUtc"])}:{Ref(typeof(EventSeries), r["EventSeriesId"])}"
         );
         Label(typeof(ShiftEntry), r => $"Shift:{Ref(typeof(Event), r["EventId"])}");
-        Label(
-            typeof(AssignmentEntry),
-            r =>
-                $"Entry:{Ref(typeof(AssignmentDefinition), r["AssignmentDefinitionId"])}:{Ref(typeof(Event), r["EventId"])}"
+        Label(typeof(AssignmentEntry), r =>
+            $"Entry:{Ref(typeof(AssignmentDefinition), r["AssignmentDefinitionId"])}:{Ref(typeof(Event), r["EventId"])}"
         );
         Label(typeof(ShiftEntryUser), r => $"{Ref(typeof(ShiftEntry), r["ShiftEntryId"])}/User:{User(r["UserId"])}");
-        Label(
-            typeof(ShiftAssignmentEntry),
-            r =>
-                $"Link:{Ref(typeof(ShiftEntry), r["ShiftEntryId"])}&{Ref(typeof(AssignmentEntry), r["AssignmentEntryId"])}"
+        Label(typeof(ShiftAssignmentEntry), r =>
+            $"Link:{Ref(typeof(ShiftEntry), r["ShiftEntryId"])}&{Ref(typeof(AssignmentEntry), r["AssignmentEntryId"])}"
         );
-        Label(
-            typeof(ShiftAssignmentEntryUser),
-            r => $"{Ref(typeof(ShiftAssignmentEntry), r["ShiftAssignmentEntryId"])}/User:{User(r["UserId"])}"
+        Label(typeof(ShiftAssignmentEntryUser), r =>
+            $"{Ref(typeof(ShiftAssignmentEntry), r["ShiftAssignmentEntryId"])}/User:{User(r["UserId"])}"
         );
 
         string Format(IProperty property, JsonElement value)
@@ -2969,10 +2960,8 @@ public sealed class SsSchedulingBulkPostgresTests : IAsyncLifetime
             var type = tables.FirstOrDefault(x => x.Value.GetTableName() == table).Key;
             if (type is not null && long.TryParse(pk, out var id))
                 return labels[type].GetValueOrDefault(id, "missing:" + pk);
-            return Regex.Replace(
-                pk,
-                "[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}",
-                m => userLabels.GetValueOrDefault(m.Value, "guid")
+            return Regex.Replace(pk, "[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}", m =>
+                userLabels.GetValueOrDefault(m.Value, "guid")
             );
         }
         string FormatValue(object? value) =>

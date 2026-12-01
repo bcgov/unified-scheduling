@@ -30,17 +30,14 @@ public sealed class BiOracleModelTests
         var entity = Entity<BiOracleLocationMapping>();
         var uniqueIndexes = entity.GetIndexes().Where(index => index.IsUnique).ToArray();
 
-        Assert.Contains(
-            uniqueIndexes,
-            index => PropertyNames(index).SequenceEqual([nameof(BiOracleLocationMapping.JustinLocationCode)])
+        Assert.Contains(uniqueIndexes, index =>
+            PropertyNames(index).SequenceEqual([nameof(BiOracleLocationMapping.JustinLocationCode)])
         );
-        Assert.Contains(
-            uniqueIndexes,
-            index => PropertyNames(index).SequenceEqual([nameof(BiOracleLocationMapping.CrtLocId)])
+        Assert.Contains(uniqueIndexes, index =>
+            PropertyNames(index).SequenceEqual([nameof(BiOracleLocationMapping.CrtLocId)])
         );
-        Assert.DoesNotContain(
-            entity.GetForeignKeys(),
-            foreignKey => foreignKey.PrincipalEntityType.ClrType == typeof(Location)
+        Assert.DoesNotContain(entity.GetForeignKeys(), foreignKey =>
+            foreignKey.PrincipalEntityType.ClrType == typeof(Location)
         );
         Assert.True(typeof(BaseEntity).IsAssignableFrom(typeof(BiOracleLocationMapping)));
     }
@@ -51,30 +48,25 @@ public sealed class BiOracleModelTests
         var entity = Entity<BiOracleStatMapping>();
         var uniqueIndexes = entity.GetIndexes().Where(index => index.IsUnique).ToArray();
 
-        Assert.Contains(
-            uniqueIndexes,
-            index =>
-                PropertyNames(index)
-                    .SequenceEqual([
-                        nameof(BiOracleStatMapping.MappingSetId),
-                        nameof(BiOracleStatMapping.SubCategoryMetricId),
-                        nameof(BiOracleStatMapping.TargetTable),
-                        nameof(BiOracleStatMapping.TargetColumn),
-                    ])
+        Assert.Contains(uniqueIndexes, index =>
+            PropertyNames(index)
+                .SequenceEqual([
+                    nameof(BiOracleStatMapping.MappingSetId),
+                    nameof(BiOracleStatMapping.SubCategoryMetricId),
+                    nameof(BiOracleStatMapping.TargetTable),
+                    nameof(BiOracleStatMapping.TargetColumn),
+                ])
         );
-        Assert.DoesNotContain(
-            uniqueIndexes,
-            index => PropertyNames(index).SequenceEqual([nameof(BiOracleStatMapping.SubCategoryMetricId)])
+        Assert.DoesNotContain(uniqueIndexes, index =>
+            PropertyNames(index).SequenceEqual([nameof(BiOracleStatMapping.SubCategoryMetricId)])
         );
-        Assert.DoesNotContain(
-            uniqueIndexes,
-            index =>
-                PropertyNames(index)
-                    .SequenceEqual([
-                        nameof(BiOracleStatMapping.MappingSetId),
-                        nameof(BiOracleStatMapping.TargetTable),
-                        nameof(BiOracleStatMapping.TargetColumn),
-                    ])
+        Assert.DoesNotContain(uniqueIndexes, index =>
+            PropertyNames(index)
+                .SequenceEqual([
+                    nameof(BiOracleStatMapping.MappingSetId),
+                    nameof(BiOracleStatMapping.TargetTable),
+                    nameof(BiOracleStatMapping.TargetColumn),
+                ])
         );
     }
 
@@ -94,25 +86,21 @@ public sealed class BiOracleModelTests
         Assert.Equal("text", errorMessage.GetColumnType());
         Assert.NotNull(stageLoadId);
         Assert.Equal("uuid", stageLoadId.GetColumnType());
-        Assert.Contains(
-            run.GetKeys(),
-            key =>
-                !key.IsPrimaryKey()
-                && key.Properties.Select(property => property.Name).SequenceEqual([nameof(BiOracleEtlRun.LoadId)])
+        Assert.Contains(run.GetKeys(), key =>
+            !key.IsPrimaryKey()
+            && key.Properties.Select(property => property.Name).SequenceEqual([nameof(BiOracleEtlRun.LoadId)])
         );
-        Assert.Contains(
-            stage.GetIndexes().Where(index => index.IsUnique),
-            index =>
-                PropertyNames(index)
-                    .SequenceEqual([
-                        nameof(BiOracleStatStage.LoadId),
-                        nameof(BiOracleStatStage.ReportingMonth),
-                        nameof(BiOracleStatStage.CrtLocId),
-                        nameof(BiOracleStatStage.IsLocationLevel),
-                        nameof(BiOracleStatStage.IsSupervisor),
-                        nameof(BiOracleStatStage.TargetTable),
-                        nameof(BiOracleStatStage.TargetColumn),
-                    ])
+        Assert.Contains(stage.GetIndexes().Where(index => index.IsUnique), index =>
+            PropertyNames(index)
+                .SequenceEqual([
+                    nameof(BiOracleStatStage.LoadId),
+                    nameof(BiOracleStatStage.ReportingMonth),
+                    nameof(BiOracleStatStage.CrtLocId),
+                    nameof(BiOracleStatStage.IsLocationLevel),
+                    nameof(BiOracleStatStage.IsSupervisor),
+                    nameof(BiOracleStatStage.TargetTable),
+                    nameof(BiOracleStatStage.TargetColumn),
+                ])
         );
         Assert.Contains(
             _context
@@ -140,13 +128,11 @@ public sealed class BiOracleModelTests
         Assert.NotNull(isSupervisor);
         Assert.Equal(typeof(bool), isSupervisor.ClrType);
         Assert.False(typeof(BaseEntity).IsAssignableFrom(typeof(BiOracleStatStage)));
-        Assert.DoesNotContain(
-            stage.GetProperties(),
-            property =>
-                property.Name.Contains("User", StringComparison.OrdinalIgnoreCase)
-                || property.Name.Contains("Comment", StringComparison.OrdinalIgnoreCase)
-                || property.Name.Contains("CreatedBy", StringComparison.OrdinalIgnoreCase)
-                || property.Name.Contains("UpdatedBy", StringComparison.OrdinalIgnoreCase)
+        Assert.DoesNotContain(stage.GetProperties(), property =>
+            property.Name.Contains("User", StringComparison.OrdinalIgnoreCase)
+            || property.Name.Contains("Comment", StringComparison.OrdinalIgnoreCase)
+            || property.Name.Contains("CreatedBy", StringComparison.OrdinalIgnoreCase)
+            || property.Name.Contains("UpdatedBy", StringComparison.OrdinalIgnoreCase)
         );
     }
 
