@@ -1,3 +1,4 @@
+import type { UserResponse } from '@/api-access/generated/models/userResponse';
 import UaAlert from '@/shared/components/UaAlert.vue';
 import UaAutocomplete from '@/shared/components/UaAutocomplete.vue';
 import UaAuditDisplay from '@/shared/components/UaAuditDisplay.vue';
@@ -8,8 +9,10 @@ import UaModal from '@/shared/components/UaModal.vue';
 import UaPageHeader from '@/shared/components/UaPageHeader.vue';
 import UaPlaceholderPage from '@/shared/components/UaPlaceholderPage.vue';
 import UaTextField from '@/shared/components/UaTextField.vue';
+import { useUsersStore } from '@/stores/Users';
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Pinia } from 'pinia';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createVuetify } from 'vuetify';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
@@ -31,6 +34,63 @@ describe('UaPageHeader', () => {
 });
 
 describe('UaAuditDisplay', () => {
+  const storedUser: UserResponse = {
+    id: 'user-2',
+    firstName: 'Taylor',
+    lastName: 'Ng',
+    idirName: 'tng',
+    isEnabled: true,
+    email: 'taylor.ng@example.com',
+    gender: 'Other',
+    employeeNumber: '2',
+  };
+  let pinia: Pinia;
+
+  beforeEach(async () => {
+    ({ pinia } = await createTestApp({ loadConfig: false }));
+  });
+
+  it('formats a user from the store without requesting user data', async () => {
+    useUsersStore(pinia).allUsers = [{ ...storedUser, firstName: '', lastName: '' }];
+    let requestedUserData = false;
+    server.use(
+      http.get(/\/api\/users(?:\/.*)?$/, () => {
+        requestedUserData = true;
+        return new HttpResponse(null, { status: 404 });
+      }),
+    );
+    const wrapper = mount(UaAuditDisplay, {
+      props: { audit: { createdById: storedUser.id } },
+      global: { plugins: [pinia] },
+    });
+
+    expect(wrapper.text()).toBe('tng');
+    await flushPromises();
+    expect(requestedUserData).toBe(false);
+  });
+
+  it('requests only the selected user name when the user is missing from the store', async () => {
+    useUsersStore(pinia).allUsers = [storedUser];
+    const requestedUsers: string[] = [];
+    server.use(
+      http.get('*/api/users', () => {
+        requestedUsers.push('all users');
+        return HttpResponse.json([]);
+      }),
+      http.get('*/api/users/:id/name', ({ params }) => {
+        requestedUsers.push(String(params.id));
+        return HttpResponse.json({ firstName: 'Jane', lastName: 'Smith' });
+      }),
+    );
+    const wrapper = mount(UaAuditDisplay, {
+      props: { audit: { createdById: 'user-1' } },
+      global: { plugins: [pinia] },
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toBe('Jane Smith'));
+    expect(requestedUsers).toEqual(['user-1']);
+  });
+
   it.each([
     { mode: undefined, name: 'Taylor Ng', time: '10:30 AM' },
     { mode: 'created', name: 'Jane Smith', time: '9:00 AM' },
@@ -56,6 +116,7 @@ describe('UaAuditDisplay', () => {
           mode,
           timeZone: 'America/Vancouver',
         },
+        global: { plugins: [pinia] },
       });
       await flushPromises();
 
@@ -73,6 +134,7 @@ describe('UaAuditDisplay', () => {
         },
         timeZone: 'America/Vancouver',
       },
+      global: { plugins: [pinia] },
     });
 
     expect(wrapper.text()).toContain('Unknown user');
@@ -89,7 +151,10 @@ describe('UaAuditDisplay', () => {
         return response();
       }),
     );
-    const wrapper = mount(UaAuditDisplay, { props: { audit: { createdById: 'audit-user' } } });
+    const wrapper = mount(UaAuditDisplay, {
+      props: { audit: { createdById: 'audit-user' } },
+      global: { plugins: [pinia] },
+    });
 
     await vi.waitFor(() => expect(lookupRequested).toBe(true));
     await flushPromises();
@@ -97,8 +162,12 @@ describe('UaAuditDisplay', () => {
     expect(wrapper.text()).toBe('Unknown user');
   });
 
-  it('keeps the current name when a previous lookup finishes later', async () => {
+  it.each(['API', 'store'])('keeps the current %s name when an earlier lookup finishes', async (source) => {
+    if (source === 'store') {
+      useUsersStore(pinia).allUsers = [storedUser];
+    }
     let firstLookupStarted = false;
+    let secondLookupStarted = false;
     let completeFirstLookup!: () => void;
     const pendingFirstLookup = new Promise<void>((resolve) => {
       completeFirstLookup = resolve;
@@ -109,9 +178,15 @@ describe('UaAuditDisplay', () => {
         await pendingFirstLookup;
         return HttpResponse.json({ firstName: 'Jane', lastName: 'Smith' });
       }),
-      http.get('*/api/users/user-2/name', () => HttpResponse.json({ firstName: 'Taylor', lastName: 'Ng' })),
+      http.get('*/api/users/user-2/name', () => {
+        secondLookupStarted = true;
+        return HttpResponse.json({ firstName: 'Taylor', lastName: 'Ng' });
+      }),
     );
-    const wrapper = mount(UaAuditDisplay, { props: { audit: { createdById: 'user-1' } } });
+    const wrapper = mount(UaAuditDisplay, {
+      props: { audit: { createdById: 'user-1' } },
+      global: { plugins: [pinia] },
+    });
 
     try {
       await vi.waitFor(() => expect(firstLookupStarted).toBe(true));
@@ -123,6 +198,7 @@ describe('UaAuditDisplay', () => {
     }
 
     expect(wrapper.text()).toBe('Taylor Ng');
+    expect(secondLookupStarted).toBe(source === 'API');
   });
 });
 
