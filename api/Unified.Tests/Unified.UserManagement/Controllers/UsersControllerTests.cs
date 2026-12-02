@@ -225,13 +225,11 @@ public class UsersControllerTests
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder
             .Services.AddAuthorizationBuilder()
-            .AddPolicy(
-                UserManagementPolicies.UsersView,
-                policy => policy.RequireClaim(UnifiedClaimTypes.Permission, nameof(Permissions.UsersView))
+            .AddPolicy(UserManagementPolicies.UsersView, policy =>
+                policy.RequireClaim(UnifiedClaimTypes.Permission, nameof(Permissions.UsersView))
             )
-            .AddPolicy(
-                UserManagementPolicies.UsersViewOtherProfiles,
-                policy => policy.RequireClaim(UnifiedClaimTypes.Permission, nameof(Permissions.UsersViewOtherProfiles))
+            .AddPolicy(UserManagementPolicies.UsersViewOtherProfiles, policy =>
+                policy.RequireClaim(UnifiedClaimTypes.Permission, nameof(Permissions.UsersViewOtherProfiles))
             );
         builder.Services.AddSingleton<IUserService>(fakeService);
         builder.Services.AddScoped<UserRequestValidator>();
