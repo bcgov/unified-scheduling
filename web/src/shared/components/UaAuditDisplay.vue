@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { getActivePinia } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { getApiUsersIdName } from '@/api-access/generated/users/users';
-import type { UserNameResponse } from '@/api-access/generated/models/userNameResponse';
+import { useUsersStore } from '@/stores/Users';
 import { formatCalendarEventDate, formatCalendarTime } from '@/utils/date';
 import { formatUserName } from '@/utils/user';
 
@@ -26,7 +27,8 @@ const selectedAudit = computed(() =>
     ? { userId: props.audit.updatedById, date: props.audit.updatedOn }
     : { userId: props.audit.createdById, date: props.audit.createdOn },
 );
-const auditUser = ref<UserNameResponse>();
+const usersStore = getActivePinia() ? useUsersStore() : undefined;
+const userName = ref('');
 const isLoadingUserName = ref(false);
 let userRequestSequence = 0;
 
@@ -34,17 +36,24 @@ watch(
   () => selectedAudit.value.userId,
   async (userId) => {
     const requestSequence = ++userRequestSequence;
-    auditUser.value = undefined;
-    isLoadingUserName.value = Boolean(userId);
+    userName.value = '';
+    isLoadingUserName.value = false;
     if (!userId) {
       return;
     }
 
+    const storedUser = usersStore?.getUserById(userId);
+    if (storedUser) {
+      userName.value = formatUserName(storedUser);
+      return;
+    }
+
+    isLoadingUserName.value = true;
     try {
       const { data, error, execute } = getApiUsersIdName(userId, { options: { immediate: false } });
       await execute();
       if (requestSequence === userRequestSequence && !error.value && data.value) {
-        auditUser.value = data.value;
+        userName.value = formatUserName(data.value);
       }
     } finally {
       if (requestSequence === userRequestSequence) {
@@ -55,7 +64,6 @@ watch(
   { immediate: true },
 );
 
-const userName = computed(() => (auditUser.value && formatUserName(auditUser.value)) || 'Unknown user');
 const dateTime = computed(() => {
   if (!selectedAudit.value.date) {
     return '';
@@ -75,7 +83,7 @@ const dateTime = computed(() => {
       role="progressbar"
       aria-label="Loading audit user name"
     />
-    <span v-else>{{ userName }}</span>
+    <span v-else>{{ userName || 'Unknown user' }}</span>
     <span v-if="dateTime"> · {{ dateTime }}</span>
   </span>
 </template>
