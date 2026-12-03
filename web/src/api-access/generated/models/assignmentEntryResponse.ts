@@ -25,12 +25,12 @@ export interface AssignmentEntryResponse {
   /** @nullable */
   startAtUtc?: string | null;
   eventId?: number;
-  isException?: boolean;
-  exceptionReasonCodes?: CalendarEventExceptionReasonCode[];
   assignmentLinks?: ShiftAssignmentEntryResponse[];
   id?: number;
   /** @nullable */
   eventSeriesId?: number | null;
+  isException?: boolean;
+  exceptionReasonCodes?: CalendarEventExceptionReasonCode[];
   /** @nullable */
   eventTypeCode?: string | null;
   /** @nullable */
@@ -41,6 +41,14 @@ export interface AssignmentEntryResponse {
   cancelledByUserId?: string | null;
   /** @nullable */
   cancellationReason?: string | null;
+  /** @nullable */
+  createdById?: string | null;
+  /** @nullable */
+  createdOn?: string | null;
+  /** @nullable */
+  updatedById?: string | null;
+  /** @nullable */
+  updatedOn?: string | null;
   /** @nullable */
   seriesStartAtUtc?: string | null;
   /** @nullable */

@@ -62,12 +62,35 @@ public sealed class MigrationJobOptions
 
     /// <summary>
     /// <see cref="MigrationPersistenceMode.PerRow"/> (default) keeps the per-row writer and rollback journal.
-    /// <see cref="MigrationPersistenceMode.Bulk"/> (Training only) persists set-based per chunk without a journal.
+    /// <see cref="MigrationPersistenceMode.Bulk"/> (Training and Scheduling) persists set-based per chunk without a journal.
     /// </summary>
     public MigrationPersistenceMode PersistenceMode { get; set; } = MigrationPersistenceMode.PerRow;
 
-    /// <summary>Approximate source rows per Bulk chunk transaction (a user's histories are never split).</summary>
+    /// <summary>
+    /// Approximate source rows (Training) or writer units (Scheduling) per Bulk chunk transaction. A user's
+    /// Training histories and a Scheduling unit (merge group, duty graph, series, captured component) are never split.
+    /// </summary>
     public int BulkChunkSize { get; set; } = 2000;
+
+    /// <summary>
+    /// Scheduling PerRow: skip the full graph proposal plan when no captured component needs graph replacement.
+    /// Proposals are only read during replacement, so the outcome is identical; off keeps the always-plan path.
+    /// </summary>
+    public bool PlanReplacementFamiliesOnly { get; set; }
+
+    /// <summary>
+    /// Scheduling PerRow: read existing crosswalk records a page at a time instead of one query per row. Only the
+    /// no-write verdicts (no record, unchanged record) use a page, and only for records not yet loaded for writing
+    /// in this job; every other case runs the per-row query. Off keeps the per-row path. Bulk ignores it.
+    /// </summary>
+    public bool PrefetchReplayRecords { get; set; }
+
+    /// <summary>
+    /// Training only (<c>DataMigration:Sources:SS:Jobs:Training:IncludeExcused</c>). When true, SheriffTraining
+    /// rows of SS users with <c>Excused=true</c> are migrated like any other user's (every other rule still
+    /// applies). Default false keeps them Excluded/<c>ExcusedSheriff</c>. Must stay false for other jobs.
+    /// </summary>
+    public bool IncludeExcused { get; set; }
 }
 
 public enum MigrationPersistenceMode
@@ -96,8 +119,13 @@ public sealed class DataMigrationOptionsValidator : IValidateOptions<DataMigrati
                 // cannot sit unnoticed and be recorded in trigger evidence later.
                 if (!Enum.IsDefined(settings.PersistenceMode))
                     failures.Add($"SS:{job}:PersistenceMode is invalid.");
-                if (settings.PersistenceMode == MigrationPersistenceMode.Bulk && job != "Training")
-                    failures.Add($"SS:{job}:PersistenceMode Bulk is supported only for Training.");
+                if (
+                    settings.PersistenceMode == MigrationPersistenceMode.Bulk
+                    && job is not ("Training" or "Scheduling")
+                )
+                    failures.Add($"SS:{job}:PersistenceMode Bulk is supported only for Training and Scheduling.");
+                if (settings.IncludeExcused && job != "Training")
+                    failures.Add($"SS:{job}:IncludeExcused is supported only for Training.");
                 if (!settings.Enabled)
                     continue;
                 if (settings.BatchSize <= 0)

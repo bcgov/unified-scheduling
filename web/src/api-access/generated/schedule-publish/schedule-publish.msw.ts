@@ -7,9 +7,77 @@
 import { faker } from '@faker-js/faker';
 
 import { HttpResponse, http } from 'msw';
-import type { RequestHandlerOptions } from 'msw';
+import type { HttpResponseResolver, PathParams, RequestHandlerOptions } from 'msw';
 
-import type { SchedulePublishPreviewResponse, SchedulePublishResult } from '../models';
+import type {
+  CalendarConflictEventResponse,
+  SchedulePublishPreviewResponse,
+  SchedulePublishRequest,
+  SchedulePublishResult,
+  SchedulePublishShiftEventResponse,
+} from '../models';
+
+export const getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock = (
+  overrideResponse: Partial<CalendarConflictEventResponse> = {},
+): CalendarConflictEventResponse => ({
+  eventId: faker.string.alpha({
+    length: {
+      min: 10,
+      max: 20,
+    },
+  }),
+  sourceModule: faker.string.alpha({
+    length: {
+      min: 10,
+      max: 20,
+    },
+  }),
+  title: faker.string.alpha({
+    length: {
+      min: 10,
+      max: 20,
+    },
+  }),
+  start: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  end: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceEntityId: faker.helpers.arrayElement([faker.number.int(), null]),
+  timeZoneId: faker.helpers.arrayElement([
+    faker.string.alpha({
+      length: {
+        min: 10,
+        max: 20,
+      },
+    }),
+    null,
+  ]),
+  canonicalEventId: faker.helpers.arrayElement([
+    faker.string.alpha({
+      length: {
+        min: 10,
+        max: 20,
+      },
+    }),
+    null,
+  ]),
+  allDay: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getPostApiSchedulingPublishPreviewResponseSchedulePublishShiftEventResponseMock = (
+  overrideResponse: Partial<SchedulePublishShiftEventResponse> = {},
+): SchedulePublishShiftEventResponse => ({
+  shiftEntryId: faker.number.int(),
+  eventId: faker.number.int(),
+  title: faker.string.alpha({
+    length: {
+      min: 10,
+      max: 20,
+    },
+  }),
+  startAtUtc: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  endAtUtc: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
 
 export const getPostApiSchedulingPublishPreviewResponseMock = (
   overrideResponse: Partial<Extract<SchedulePublishPreviewResponse, object>> = {},
@@ -33,6 +101,8 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
         incompleteEmployees: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
           userId: faker.string.uuid(),
           displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          missingShift: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+          missingAssignment: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
         })),
         unassignedShifts: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
           eventId: faker.number.int(),
@@ -52,12 +122,49 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
           resourceId: faker.string.uuid(),
           overlapStart: faker.date.past().toISOString().slice(0, 19) + 'Z',
           overlapEnd: faker.date.past().toISOString().slice(0, 19) + 'Z',
+          title: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+          entry: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+          ]),
+          overlaps: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+          ]),
         })),
         shiftConflicts: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
           message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          userId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+          kind: faker.helpers.arrayElement([null, faker.number.int()]),
+          firstShift: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseSchedulePublishShiftEventResponseMock() },
+          ]),
+          secondShift: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseSchedulePublishShiftEventResponseMock() },
+          ]),
         })),
+        restrictedWarnings: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            eventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            resourceId: faker.string.uuid(),
+            message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          })),
+          undefined,
+        ]),
+        hasRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        hasUnattributedRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
       },
       canPublish: faker.datatype.boolean(),
+      affectedEmployees: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          userId: faker.string.uuid(),
+          displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        })),
+        undefined,
+      ]),
       ...overrideResponse,
     },
     {
@@ -78,6 +185,8 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
         incompleteEmployees: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
           userId: faker.string.uuid(),
           displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          missingShift: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+          missingAssignment: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
         })),
         unassignedShifts: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
           eventId: faker.number.int(),
@@ -97,12 +206,49 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
           resourceId: faker.string.uuid(),
           overlapStart: faker.date.past().toISOString().slice(0, 19) + 'Z',
           overlapEnd: faker.date.past().toISOString().slice(0, 19) + 'Z',
+          title: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+          entry: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+          ]),
+          overlaps: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+          ]),
         })),
         shiftConflicts: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
           message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          userId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+          kind: faker.helpers.arrayElement([null, faker.number.int()]),
+          firstShift: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseSchedulePublishShiftEventResponseMock() },
+          ]),
+          secondShift: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseSchedulePublishShiftEventResponseMock() },
+          ]),
         })),
+        restrictedWarnings: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            eventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            resourceId: faker.string.uuid(),
+            message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          })),
+          undefined,
+        ]),
+        hasRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        hasUnattributedRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
       },
       canPublish: faker.datatype.boolean(),
+      affectedEmployees: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          userId: faker.string.uuid(),
+          displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        })),
+        undefined,
+      ]),
       ...overrideResponse,
     },
     {
@@ -123,6 +269,8 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
         incompleteEmployees: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
           userId: faker.string.uuid(),
           displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          missingShift: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+          missingAssignment: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
         })),
         unassignedShifts: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
           eventId: faker.number.int(),
@@ -142,12 +290,49 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
           resourceId: faker.string.uuid(),
           overlapStart: faker.date.past().toISOString().slice(0, 19) + 'Z',
           overlapEnd: faker.date.past().toISOString().slice(0, 19) + 'Z',
+          title: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+          entry: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+          ]),
+          overlaps: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+          ]),
         })),
         shiftConflicts: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
           message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          userId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+          kind: faker.helpers.arrayElement([null, faker.number.int()]),
+          firstShift: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseSchedulePublishShiftEventResponseMock() },
+          ]),
+          secondShift: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiSchedulingPublishPreviewResponseSchedulePublishShiftEventResponseMock() },
+          ]),
         })),
+        restrictedWarnings: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            eventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            resourceId: faker.string.uuid(),
+            message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          })),
+          undefined,
+        ]),
+        hasRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        hasUnattributedRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
       },
       canPublish: faker.datatype.boolean(),
+      affectedEmployees: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          userId: faker.string.uuid(),
+          displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        })),
+        undefined,
+      ]),
       ...overrideResponse,
     },
   ]);
@@ -177,13 +362,13 @@ export const getPostApiSchedulingPublishPreviewMockHandler = (
   overrideResponse?:
     | SchedulePublishPreviewResponse
     | ((
-        info: Parameters<Parameters<typeof http.post>[1]>[0],
+        info: Parameters<HttpResponseResolver<PathParams, SchedulePublishRequest>>[0],
       ) => Promise<SchedulePublishPreviewResponse> | SchedulePublishPreviewResponse),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post(
+  return http.post<PathParams, SchedulePublishRequest>(
     '*/api/scheduling/publish/preview',
-    async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+    async (info: Parameters<HttpResponseResolver<PathParams, SchedulePublishRequest>>[0]) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
@@ -201,13 +386,13 @@ export const getPostApiSchedulingPublishMockHandler = (
   overrideResponse?:
     | SchedulePublishResult
     | ((
-        info: Parameters<Parameters<typeof http.post>[1]>[0],
+        info: Parameters<HttpResponseResolver<PathParams, SchedulePublishRequest>>[0],
       ) => Promise<SchedulePublishResult> | SchedulePublishResult),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post(
+  return http.post<PathParams, SchedulePublishRequest>(
     '*/api/scheduling/publish',
-    async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+    async (info: Parameters<HttpResponseResolver<PathParams, SchedulePublishRequest>>[0]) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'

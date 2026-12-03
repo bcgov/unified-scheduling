@@ -62,7 +62,10 @@ public sealed class ProposedShiftAssignmentOptionsService(
                 },
                 cancellationToken
             )
-        ).Where(IsLinkable).Where(entry => occurrences.Any(occurrence => StartsOnShiftDate(entry, occurrence, timeZone))).ToList();
+        )
+            .Where(IsLinkable)
+            .Where(entry => occurrences.Any(occurrence => StartsOnShiftDate(entry, occurrence, timeZone)))
+            .ToList();
         var entryOptions = matchingEntries;
 
         IReadOnlyCollection<AssignmentSeriesResponse> seriesOptions = [];

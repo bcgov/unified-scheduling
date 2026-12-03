@@ -7,8 +7,11 @@
 import type {
   AssignUserRoleRequestDto,
   ExpireUserRoleRequestDto,
+  GetApiUsersPagedParams,
   GetApiUsersParams,
+  PagedUserResponse,
   PostApiUsersIdUploadPhotoBody,
+  UserNameResponse,
   UserRequestDto,
   UserResponse,
   UserRoleResponseDto,
@@ -33,6 +36,12 @@ export const postApiUsers = (
     options,
   );
 };
+export const getApiUsersPaged = (
+  params?: GetApiUsersPagedParams,
+  options?: SecondParameter<typeof useFetchAPI<PagedUserResponse>>,
+) => {
+  return useFetchAPI<PagedUserResponse>({ url: `/api/users/paged`, method: 'GET', params }, options);
+};
 export const getApiUsersId = (id: string, options?: SecondParameter<typeof useFetchAPI<UserResponse>>) => {
   return useFetchAPI<UserResponse>({ url: `/api/users/${id}`, method: 'GET' }, options);
 };
@@ -45,6 +54,9 @@ export const putApiUsersId = (
     { url: `/api/users/${id}`, method: 'PUT', headers: { 'Content-Type': 'application/json' }, data: userRequestDto },
     options,
   );
+};
+export const getApiUsersIdName = (id: string, options?: SecondParameter<typeof useFetchAPI<UserNameResponse>>) => {
+  return useFetchAPI<UserNameResponse>({ url: `/api/users/${id}/name`, method: 'GET' }, options);
 };
 export const getApiUsersIdRoles = (
   id: string,
@@ -107,8 +119,10 @@ export const postApiUsersIdUploadPhoto = (
 };
 export type GetApiUsersResult = NonNullable<Awaited<ReturnType<typeof getApiUsers>>>;
 export type PostApiUsersResult = NonNullable<Awaited<ReturnType<typeof postApiUsers>>>;
+export type GetApiUsersPagedResult = NonNullable<Awaited<ReturnType<typeof getApiUsersPaged>>>;
 export type GetApiUsersIdResult = NonNullable<Awaited<ReturnType<typeof getApiUsersId>>>;
 export type PutApiUsersIdResult = NonNullable<Awaited<ReturnType<typeof putApiUsersId>>>;
+export type GetApiUsersIdNameResult = NonNullable<Awaited<ReturnType<typeof getApiUsersIdName>>>;
 export type GetApiUsersIdRolesResult = NonNullable<Awaited<ReturnType<typeof getApiUsersIdRoles>>>;
 export type PostApiUsersIdRolesResult = NonNullable<Awaited<ReturnType<typeof postApiUsersIdRoles>>>;
 export type PostApiUsersIdRolesExpireResult = NonNullable<Awaited<ReturnType<typeof postApiUsersIdRolesExpire>>>;

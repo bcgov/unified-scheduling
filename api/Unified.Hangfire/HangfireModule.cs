@@ -43,9 +43,9 @@ public static class HangfireModule
         // Registered once here (rather than in HangfireJobRegistrationService, which runs as a
         // hosted service and could execute more than once, e.g. in tests) to avoid adding
         // duplicate global retry filters.
-        var retryCount =
-            configuration.GetValue<int?>($"{HangfireOptions.SectionName}:{nameof(HangfireOptions.RetryCount)}")
-            ?? AutomaticRetryAttribute.DefaultRetryAttempts;
+        var retryCount = configuration.GetValue<int?>(
+            $"{HangfireOptions.SectionName}:{nameof(HangfireOptions.RetryCount)}"
+        ) ?? AutomaticRetryAttribute.DefaultRetryAttempts;
         GlobalJobFilters.Filters.Add(new AutomaticRetryAttribute { Attempts = retryCount });
 
         services.AddHangfire(config =>

@@ -153,20 +153,17 @@ public sealed class SsStaleSsoBindingTests : IAsyncLifetime
         var session = await WriteAsync(rows);
         var userOutcomes = session.Outcomes.Where(x => x.EntityType == "User").ToList();
         Assert.Equal(users.Count, userOutcomes.Count);
-        Assert.All(
-            userOutcomes.Where(x => users.Take(2).Any(user => user.Id == x.LegacyId)),
-            outcome =>
-            {
-                Assert.Equal("Rejected", outcome.Outcome);
-                Assert.Equal(
-                    scenario == "normalized-name-duplicate" ? "DuplicateNormalizedIdirName"
-                        : scenario == "live-history" ? "StaleSsoBindingHasLiveHistory"
-                        : scenario == "history-unavailable" ? "StaleSsoBindingHistoryUnavailable"
-                        : "DuplicateSsoIdentity",
-                    outcome.Reason
-                );
-            }
-        );
+        Assert.All(userOutcomes.Where(x => users.Take(2).Any(user => user.Id == x.LegacyId)), outcome =>
+        {
+            Assert.Equal("Rejected", outcome.Outcome);
+            Assert.Equal(
+                scenario == "normalized-name-duplicate" ? "DuplicateNormalizedIdirName"
+                    : scenario == "live-history" ? "StaleSsoBindingHasLiveHistory"
+                    : scenario == "history-unavailable" ? "StaleSsoBindingHistoryUnavailable"
+                    : "DuplicateSsoIdentity",
+                outcome.Reason
+            );
+        });
         Assert.Empty(await _db.Users.ToListAsync(TestContext.Current.CancellationToken));
     }
 

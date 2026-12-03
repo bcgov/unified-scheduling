@@ -25,10 +25,9 @@ public static class DataProtectionServiceCollectionExtensions
             )
             .ValidateOnStart();
 
-        var applicationName =
-            configuration
-                .GetSection(DataProtectionOptions.SectionName)
-                .GetValue<string>(nameof(DataProtectionOptions.ApplicationName))
+        var applicationName = configuration
+            .GetSection(DataProtectionOptions.SectionName)
+            .GetValue<string>(nameof(DataProtectionOptions.ApplicationName))
             ?? new DataProtectionOptions().ApplicationName;
 
         var builder = services.AddDataProtection().SetApplicationName(applicationName);

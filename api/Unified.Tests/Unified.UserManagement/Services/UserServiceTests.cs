@@ -7,6 +7,7 @@ using Unified.Common.Events;
 using Unified.Common.Time;
 using Unified.Db;
 using Unified.Db.Models;
+using Unified.Db.Models.Lookup;
 using Unified.Db.Models.Training;
 using Unified.Db.Models.UserManagement;
 using Unified.Tests.TestHelpers;
@@ -151,6 +152,36 @@ public class UserServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UserSearches_ReturnSameProfileFieldsAsGetById()
+    {
+        await SeedTestData();
+        var paged = await _userService.GetPagedAsync(
+            new PagedUserQueryParams { Search = "Smith", LocationId = [1] },
+            TestContext.Current.CancellationToken
+        );
+        var unpaged = await _userService.GetAllAsync(
+            new UserQueryParams { Search = "Smith", LocationId = 1 },
+            TestContext.Current.CancellationToken
+        );
+        var pagedUser = Assert.Single(paged.Data);
+        var unpagedUser = Assert.Single(unpaged);
+        var profile = await _userService.GetByIdAsync(pagedUser.Id, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(profile);
+        Assert.Equal("john.smith@example.com", profile.Email);
+        Assert.NotNull(profile.IdirId);
+        Assert.NotNull(profile.LastLogin);
+        Assert.Equal(profile.Email, pagedUser.Email);
+        Assert.Equal(profile.IdirId, pagedUser.IdirId);
+        Assert.Equal(profile.Gender, pagedUser.Gender);
+        Assert.Equal(profile.LastLogin, pagedUser.LastLogin);
+        Assert.Equal(profile.Email, unpagedUser.Email);
+        Assert.Equal(profile.IdirId, unpagedUser.IdirId);
+        Assert.Equal(profile.Gender, unpagedUser.Gender);
+        Assert.Equal(profile.LastLogin, unpagedUser.LastLogin);
+    }
+
+    [Fact]
     public async Task GetAllAsync_Should_Return_All_Users_When_No_QueryParams()
     {
         // Arrange
@@ -168,6 +199,293 @@ public class UserServiceTests : IAsyncLifetime
             user => Assert.Equal("Jones", user.LastName),
             user => Assert.Equal("Smith", user.LastName)
         );
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_Should_Return_Requested_Page_By_LastName_When_Unranked()
+    {
+        // Arrange
+        await SeedTestData();
+        var queryParams = new PagedUserQueryParams { Page = 2, PageSize = 1 };
+
+        // Act
+        var result = await _userService.GetPagedAsync(queryParams, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(2, result.Page);
+        Assert.Equal(1, result.PageSize);
+        Assert.Equal(4, result.TotalCount);
+        Assert.Equal("Alice", Assert.Single(result.Data).FirstName);
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_Should_Order_By_Rank_And_Break_Ties_Across_Pages()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var higherRank = CreatePositionType("Zeta", 1);
+        var expiredRank = CreatePositionType("Alpha", int.MaxValue);
+        expiredRank.ExpiryDate = expiredRank.EffectiveDate.AddYears(1);
+        _dbContext.PositionTypes.AddRange(higherRank, expiredRank, CreatePositionType(string.Empty, 2));
+
+        var earlierLastName = CreateUser("Zoe", "Adams", 1, true, higherRank.Code);
+        var earlierFirstName = CreateUser("Aaron", "Baker", 1, true, higherRank.Code);
+        var lowerId = CreateUser("Alex", "Baker", 1, true, higherRank.Code);
+        lowerId.Id = new Guid("10000000-0000-0000-0000-000000000001");
+        var higherId = CreateUser("Alex", "Baker", 1, true, higherRank.Code);
+        higherId.Id = new Guid("10000000-0000-0000-0000-000000000002");
+        higherId.IdirName = "alex.baker.second";
+        var expiredRankUser = CreateUser("Eve", "Adams", 1, true, expiredRank.Code);
+        var emptyRankUser = CreateUser("Bea", "Adams", 1, true, string.Empty);
+        var unknownRankUser = CreateUser("Cal", "Adams", 1, true, "Unknown");
+        var nullRankUser = CreateUser("Dan", "Adams", 1, true);
+        _dbContext.Users.AddRange(
+            nullRankUser,
+            unknownRankUser,
+            emptyRankUser,
+            expiredRankUser,
+            higherId,
+            lowerId,
+            earlierFirstName,
+            earlierLastName
+        );
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        // Act
+        var queryParams = new PagedUserQueryParams { Page = 1, PageSize = 3 };
+        var first = await _userService.GetPagedAsync(queryParams, cancellationToken);
+        var second = await _userService.GetPagedAsync(queryParams with { Page = 2 }, cancellationToken);
+        var third = await _userService.GetPagedAsync(queryParams with { Page = 3 }, cancellationToken);
+
+        // Assert
+        Assert.Equal(8, first.TotalCount);
+        Assert.Equal(8, second.TotalCount);
+        Assert.Equal(8, third.TotalCount);
+        Assert.Equal([earlierLastName.Id, earlierFirstName.Id, lowerId.Id], first.Data.Select(user => user.Id));
+        Assert.Equal([higherId.Id, expiredRankUser.Id, emptyRankUser.Id], second.Data.Select(user => user.Id));
+        Assert.Equal([unknownRankUser.Id, nullRankUser.Id], third.Data.Select(user => user.Id));
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_Should_Use_Updated_Display_Order_And_Keep_Unpaged_Name_Order()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var firstRank = CreatePositionType("Alpha", 1);
+        var secondRank = CreatePositionType("Zeta", 2);
+        var firstByLastName = CreateUser("Zoe", "Adams", 1, true, firstRank.Code);
+        var secondByLastName = CreateUser("Ada", "Zimmer", 1, true, secondRank.Code);
+        _dbContext.PositionTypes.AddRange(firstRank, secondRank);
+        _dbContext.Users.AddRange(firstByLastName, secondByLastName);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        // Act
+        var initial = await _userService.GetPagedAsync(cancellationToken: cancellationToken);
+        firstRank.DisplayOrder = 3;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        var updated = await _userService.GetPagedAsync(cancellationToken: cancellationToken);
+        var unpaged = await _userService.GetAllAsync(cancellationToken: cancellationToken);
+
+        // Assert
+        Assert.Equal(2, initial.TotalCount);
+        Assert.Equal(2, updated.TotalCount);
+        Assert.Equal([firstByLastName.Id, secondByLastName.Id], initial.Data.Select(user => user.Id));
+        Assert.Equal([secondByLastName.Id, firstByLastName.Id], updated.Data.Select(user => user.Id));
+        Assert.Equal([firstByLastName.Id, secondByLastName.Id], unpaged.Select(user => user.Id));
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_Should_Apply_Defaults_And_Clamp_PageSize()
+    {
+        // Arrange
+        await SeedTestData();
+
+        // Act
+        var defaults = await _userService.GetPagedAsync(null, TestContext.Current.CancellationToken);
+        var clamped = await _userService.GetPagedAsync(
+            new PagedUserQueryParams { Page = 0, PageSize = 1000 },
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        Assert.Equal(1, defaults.Page);
+        Assert.Equal(25, defaults.PageSize);
+        Assert.Equal(1, clamped.Page);
+        Assert.Equal(150, clamped.PageSize);
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_Should_Apply_Search_And_IsEnabled_Filters()
+    {
+        // Arrange
+        await SeedTestData();
+
+        // Act
+        var bySearch = await _userService.GetPagedAsync(
+            new PagedUserQueryParams { Search = "Doe" },
+            TestContext.Current.CancellationToken
+        );
+        var disabled = await _userService.GetPagedAsync(
+            new PagedUserQueryParams { IsEnabled = false },
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        Assert.Equal("Jane", Assert.Single(bySearch.Data).FirstName);
+        Assert.Equal(1, bySearch.TotalCount);
+        Assert.Equal("Bob", Assert.Single(disabled.Data).FirstName);
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_Should_Filter_By_Multiple_Locations()
+    {
+        // Arrange
+        await SeedTestData();
+
+        // Act
+        var result = await _userService.GetPagedAsync(
+            new PagedUserQueryParams { LocationId = [1, 2] },
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        Assert.Equal(3, result.TotalCount);
+        Assert.Equal(["Jane", "Bob", "John"], result.Data.Select(u => u.FirstName));
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_Should_Order_By_Rank_With_Location_Union_Search_And_Status_Filters()
+    {
+        // Arrange
+        await SeedTestData();
+        var location3 = await _dbContext
+            .Locations.AsNoTracking()
+            .FirstAsync(l => l.Id != 1 && l.Id != 2, TestContext.Current.CancellationToken);
+        var higherRank = CreatePositionType("Zeta", 10);
+        var lowerRank = CreatePositionType("Alpha", 20);
+        _dbContext.PositionTypes.AddRange(higherRank, lowerRank);
+        _dbContext.Users.AddRange(
+            CreateUser("Victor", "Johnstone", 1, true, lowerRank.Code),
+            CreateUser("Zed", "Johnstone", 2, true, higherRank.Code),
+            CreateUser("Yan", "Johnstone", location3.Id, true, higherRank.Code),
+            CreateUser("Xia", "Johnstone", null, true, higherRank.Code),
+            CreateUser("Walt", "Johnstone", 1, false, higherRank.Code)
+        );
+        await _dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        var union = await _userService.GetPagedAsync(
+            new PagedUserQueryParams { LocationId = [1, 2] },
+            TestContext.Current.CancellationToken
+        );
+        var unionSearch = await _userService.GetPagedAsync(
+            new PagedUserQueryParams { LocationId = [1, 2], Search = "Johnstone" },
+            TestContext.Current.CancellationToken
+        );
+        var unionSearchEnabled = await _userService.GetPagedAsync(
+            new PagedUserQueryParams
+            {
+                LocationId = [1, 2],
+                Search = "Johnstone",
+                IsEnabled = true,
+            },
+            TestContext.Current.CancellationToken
+        );
+        var singleLocation = await _userService.GetPagedAsync(
+            new PagedUserQueryParams { LocationId = [location3.Id] },
+            TestContext.Current.CancellationToken
+        );
+        var paged = await _userService.GetPagedAsync(
+            new PagedUserQueryParams
+            {
+                LocationId = [1, 2],
+                Search = "Johnstone",
+                IsEnabled = true,
+                Page = 2,
+                PageSize = 1,
+            },
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        Assert.Equal(6, union.TotalCount);
+        Assert.Equal(["Walt", "Zed", "Victor", "Jane", "Bob", "John"], union.Data.Select(u => u.FirstName));
+
+        Assert.Equal(3, unionSearch.TotalCount);
+        Assert.Equal(["Walt", "Zed", "Victor"], unionSearch.Data.Select(u => u.FirstName));
+
+        Assert.Equal(2, unionSearchEnabled.TotalCount);
+        Assert.Equal(["Zed", "Victor"], unionSearchEnabled.Data.Select(u => u.FirstName));
+
+        Assert.Equal(2, paged.TotalCount);
+        Assert.Equal("Victor", Assert.Single(paged.Data).FirstName);
+
+        Assert.Equal(1, singleLocation.TotalCount);
+        Assert.Equal("Yan", Assert.Single(singleLocation.Data).FirstName);
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_Should_Page_Within_Location_Union_And_Keep_Total_Count()
+    {
+        // Arrange
+        await SeedTestData();
+        var query = new PagedUserQueryParams
+        {
+            LocationId = [1, 2],
+            Page = 2,
+            PageSize = 2,
+        };
+
+        // Act
+        var result = await _userService.GetPagedAsync(query, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(3, result.TotalCount);
+        Assert.Equal("John", Assert.Single(result.Data).FirstName);
+    }
+
+    private static PositionType CreatePositionType(string code, int displayOrder) =>
+        new()
+        {
+            Code = code,
+            Description = code,
+            DisplayOrder = displayOrder,
+            EffectiveDate = DateTimeOffset.UnixEpoch,
+        };
+
+    private static User CreateUser(
+        string firstName,
+        string lastName,
+        int? homeLocationId,
+        bool isEnabled,
+        string? rank = null
+    ) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            IdirName = $"{firstName}.{lastName}".ToLowerInvariant(),
+            IdirId = Guid.NewGuid(),
+            IsEnabled = isEnabled,
+            Rank = rank,
+            FirstName = firstName,
+            LastName = lastName,
+            Gender = Gender.Male,
+            Email = $"{firstName}.{lastName}@example.com".ToLowerInvariant(),
+            HomeLocationId = homeLocationId,
+        };
+
+    [Fact]
+    public async Task GetPagedAsync_Should_Reject_Unknown_Location()
+    {
+        // Arrange
+        await SeedTestData();
+        var queryParams = new PagedUserQueryParams { LocationId = [1, 9999] };
+
+        // Act & Assert
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _userService.GetPagedAsync(queryParams, TestContext.Current.CancellationToken)
+        );
+        Assert.Contains("9999", ex.Message);
     }
 
     [Fact]
@@ -200,6 +518,29 @@ public class UserServiceTests : IAsyncLifetime
         Assert.Single(result);
         Assert.Equal("Jane", result.First().FirstName);
         Assert.Equal("Doe", result.First().LastName);
+    }
+
+    [Theory]
+    [InlineData("jane", false, 1)]
+    [InlineData("doe", false, 1)]
+    [InlineData("john", false, 2)]
+    [InlineData("badge-002", true, 1)]
+    public async Task GetAllAsync_Should_Match_Search_CaseInsensitively(
+        string search,
+        bool userBadgeNumberEnabled,
+        int expectedCount
+    )
+    {
+        // Arrange
+        await SeedTestData();
+        var userService = CreateUserService(userBadgeNumberEnabled);
+        var queryParams = new UserQueryParams { Search = search };
+
+        // Act
+        var result = await userService.GetAllAsync(queryParams, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(expectedCount, result.Count);
     }
 
     [Fact]
@@ -307,6 +648,19 @@ public class UserServiceTests : IAsyncLifetime
 
         // Assert
         Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task GetNameByIdAsync_WhenUserIsDisabled_ReturnsName()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await SeedTestData();
+        var disabledUser = await _dbContext.Users.SingleAsync(user => user.IdirName == "bjones", cancellationToken);
+
+        Assert.False(disabledUser.IsEnabled);
+        var result = await _userService.GetNameByIdAsync(disabledUser.Id, cancellationToken);
+
+        Assert.Equal(new UserNameResponse("Bob", "Jones"), result);
     }
 
     [Fact]

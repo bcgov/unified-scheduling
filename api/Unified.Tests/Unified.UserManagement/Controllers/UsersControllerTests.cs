@@ -1,10 +1,24 @@
+using System.Net;
 using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Unified.Authorization;
+using Unified.Authorization.Claims;
 using Unified.Common.ImageFormat;
 using Unified.Db.Models.UserManagement;
 using Unified.Tests.TestHelpers;
+using Unified.UserManagement;
 using Unified.UserManagement.Controllers;
 using Unified.UserManagement.FeatureFlags;
 using Unified.UserManagement.Models;
@@ -15,7 +29,10 @@ namespace Unified.Tests.UserManagement.Controllers;
 
 public class UsersControllerTests
 {
-    private static UsersController CreateController(FakeUserService fakeService)
+    private static UsersController CreateController(
+        FakeUserService fakeService,
+        IAuthorizationService? authorization = null
+    )
     {
         var featureFlags = new UserManagementFeatureFlags
         {
@@ -28,7 +45,7 @@ public class UsersControllerTests
             new UserRequestValidator(featureFlagsMonitor),
             new AssignUserRoleRequestValidator(),
             new ExpireUserRoleRequestValidator(),
-            new FakeAuthorizationService()
+            authorization ?? new FakeAuthorizationService()
         )
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
@@ -52,6 +69,105 @@ public class UsersControllerTests
         var users = Assert.IsAssignableFrom<IEnumerable<UserResponse>>(okResult.Value);
         Assert.Single(users);
         Assert.Same(queryParams, fakeService.LastQueryParams);
+    }
+
+    [Fact]
+    public async Task GetPaged_Should_Return_Ok_With_Page_And_Pass_Query_Params()
+    {
+        // Arrange
+        var fakeService = new FakeUserService { GetAllResult = [CreateUserResponse("John", "Smith")] };
+        var controller = CreateController(fakeService);
+        controller.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim(UnifiedClaimTypes.Permission, nameof(Permissions.UserGlobalSearch))], "test")
+        );
+        var queryParams = new PagedUserQueryParams
+        {
+            Search = "John",
+            LocationId = [1, 2],
+            Page = 2,
+            PageSize = 10,
+        };
+
+        // Act
+        var result = await controller.GetPaged(queryParams, TestContext.Current.CancellationToken);
+
+        // Assert
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var page = Assert.IsType<PagedUserResponse>(okResult.Value);
+        Assert.Equal(2, page.Page);
+        Assert.Equal(10, page.PageSize);
+        Assert.Single(page.Data);
+        Assert.Same(queryParams, fakeService.LastPagedQueryParams);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetPaged_WithViewOnly_ScopesMissingOrDefaultLocationToHome(bool specifyLocation)
+    {
+        var service = new FakeUserService();
+        var controller = CreateController(service);
+        controller.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim(UnifiedClaimTypes.HomeLocationId, "1")], "test")
+        );
+        var query = new PagedUserQueryParams { LocationId = specifyLocation ? [1] : null, Search = "Jane" };
+
+        var result = await controller.GetPaged(query, TestContext.Current.CancellationToken);
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal([1], service.LastPagedQueryParams!.LocationId);
+        Assert.Equal("Jane", service.LastPagedQueryParams.Search);
+    }
+
+    [Theory]
+    [InlineData("1", 2)]
+    [InlineData(null, 1)]
+    [InlineData("invalid", 1)]
+    public async Task GetPaged_WithViewOnly_RejectsOtherLocationsOrMissingHome(string? home, int requested)
+    {
+        var service = new FakeUserService();
+        var controller = CreateController(service);
+        var claims = home is null ? Array.Empty<Claim>() : [new Claim(UnifiedClaimTypes.HomeLocationId, home)];
+        controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
+
+        var result = await controller.GetPaged(
+            new PagedUserQueryParams { LocationId = [1, requested] },
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.IsType<ForbidResult>(result.Result);
+        Assert.Null(service.LastPagedQueryParams);
+    }
+
+    [Fact]
+    public async Task Search_ReturnsUserFields_WhenOtherProfileAuthorizationIsDenied()
+    {
+        var user = CreateUserResponse("Jane", "Doe") with { Email = "jane@example.com" };
+        var service = new FakeUserService { GetAllResult = [user], GetByIdResult = user };
+        var authorization = new FakeAuthorizationService { Deny = true };
+        var controller = CreateController(service, authorization);
+        controller.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity(
+                [
+                    new Claim(UnifiedClaimTypes.Permission, nameof(Permissions.UsersView)),
+                    new Claim(UnifiedClaimTypes.HomeLocationId, "1"),
+                ],
+                "test"
+            )
+        );
+
+        var profile = await controller.GetById(user.Id, TestContext.Current.CancellationToken);
+        var paged = await controller.GetPaged(new PagedUserQueryParams(), TestContext.Current.CancellationToken);
+        var unpaged = await controller.Get(new UserQueryParams(), TestContext.Current.CancellationToken);
+
+        Assert.IsType<ForbidResult>(profile.Result);
+        Assert.Equal(UserManagementPolicies.UsersViewOtherProfiles, authorization.LastPolicy);
+        var pagedResponse = Assert.IsType<PagedUserResponse>(Assert.IsType<OkObjectResult>(paged.Result).Value);
+        Assert.Equal("jane@example.com", Assert.Single(pagedResponse.Data).Email);
+        var users = Assert.IsAssignableFrom<IEnumerable<UserResponse>>(
+            Assert.IsType<OkObjectResult>(unpaged.Result).Value
+        );
+        Assert.Equal("jane@example.com", Assert.Single(users).Email);
     }
 
     [Fact]
@@ -85,6 +201,73 @@ public class UsersControllerTests
 
         // Assert
         Assert.IsType<NotFoundResult>(result.Result);
+    }
+
+    [Fact]
+    public async Task GetNameById_RequiresAuthentication_AndReturnsOnlyNameFields()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var user = CreateUserResponse("Jane", "Doe");
+        var fakeService = new FakeUserService { GetByIdResult = user };
+        fakeService.UserNames[user.Id] = new UserNameResponse(user.FirstName, user.LastName);
+
+        const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ApplicationName = "Unified.Api" });
+        builder.WebHost.UseTestServer();
+        builder
+            .Services.AddControllers()
+            .ConfigureApplicationPartManager(parts =>
+            {
+                parts.ApplicationParts.Clear();
+                parts.ApplicationParts.Add(new AssemblyPart(typeof(UsersController).Assembly));
+            });
+        builder.Services.AddAuthentication(scheme).AddCookie();
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        builder
+            .Services.AddAuthorizationBuilder()
+            .AddPolicy(UserManagementPolicies.UsersView, policy =>
+                policy.RequireClaim(UnifiedClaimTypes.Permission, nameof(Permissions.UsersView))
+            )
+            .AddPolicy(UserManagementPolicies.UsersViewOtherProfiles, policy =>
+                policy.RequireClaim(UnifiedClaimTypes.Permission, nameof(Permissions.UsersViewOtherProfiles))
+            );
+        builder.Services.AddSingleton<IUserService>(fakeService);
+        builder.Services.AddScoped<UserRequestValidator>();
+        builder.Services.AddScoped<AssignUserRoleRequestValidator>();
+        builder.Services.AddScoped<ExpireUserRoleRequestValidator>();
+
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapControllers();
+        await app.StartAsync(cancellationToken);
+
+        using var client = app.GetTestClient();
+        using var anonymous = await client.GetAsync($"/api/users/{user.Id}/name", cancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        var cookieOptions = app.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme);
+        var identity = new ClaimsIdentity([new Claim(UnifiedClaimTypes.UserId, Guid.NewGuid().ToString())], scheme);
+        var ticket = cookieOptions.TicketDataFormat.Protect(
+            new AuthenticationTicket(new ClaimsPrincipal(identity), scheme)
+        );
+        client.DefaultRequestHeaders.Add("Cookie", $"{cookieOptions.Cookie.Name}={ticket}");
+
+        using var name = await client.GetAsync($"/api/users/{user.Id}/name", cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, name.StatusCode);
+        using var body = JsonDocument.Parse(await name.Content.ReadAsStringAsync(cancellationToken));
+        Assert.Equal(
+            ["firstName", "lastName"],
+            body.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray()
+        );
+        Assert.Equal(user.FirstName, body.RootElement.GetProperty("firstName").GetString());
+        Assert.Equal(user.LastName, body.RootElement.GetProperty("lastName").GetString());
+
+        using var profile = await client.GetAsync($"/api/users/{user.Id}", cancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, profile.StatusCode);
+
+        using var missing = await client.GetAsync($"/api/users/{Guid.NewGuid()}/name", cancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
     [Fact]
@@ -381,10 +564,7 @@ public class UsersControllerTests
     public async Task UploadPhoto_Should_Return_Ok_With_Updated_User()
     {
         // Arrange
-        var updatedUser = CreateUserResponse("Jane", "Doe") with
-        {
-            PhotoUrl = "/api/users/jane/photo",
-        };
+        var updatedUser = CreateUserResponse("Jane", "Doe") with { PhotoUrl = "/api/users/jane/photo" };
         var fakeService = new FakeUserService { UploadPhotoResult = updatedUser };
         var controller = CreateController(fakeService);
         var photoBytes = MinimalJpeg();
@@ -435,14 +615,20 @@ public class UsersControllerTests
 
     private sealed class FakeAuthorizationService : IAuthorizationService
     {
+        public bool Deny { get; init; }
+        public string? LastPolicy { get; private set; }
+
         public Task<AuthorizationResult> AuthorizeAsync(
             ClaimsPrincipal user,
             object? resource,
             IEnumerable<IAuthorizationRequirement> requirements
         ) => Task.FromResult(AuthorizationResult.Success());
 
-        public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, string policyName) =>
-            Task.FromResult(AuthorizationResult.Success());
+        public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, string policyName)
+        {
+            LastPolicy = policyName;
+            return Task.FromResult(Deny ? AuthorizationResult.Failed() : AuthorizationResult.Success());
+        }
     }
 
     private sealed class FakeUserService : IUserService
@@ -450,6 +636,8 @@ public class UsersControllerTests
         public IReadOnlyCollection<UserResponse> GetAllResult { get; init; } = [];
 
         public UserResponse? GetByIdResult { get; init; }
+
+        public Dictionary<Guid, UserNameResponse> UserNames { get; } = [];
 
         public UserResponse CreateResult { get; init; } = CreateUserResponse("Created", "User");
 
@@ -487,6 +675,8 @@ public class UsersControllerTests
 
         public UserQueryParams? LastQueryParams { get; private set; }
 
+        public PagedUserQueryParams? LastPagedQueryParams { get; private set; }
+
         public AssignUserRoleRequestDto? LastAssignRoleRequest { get; private set; }
 
         public Task<IReadOnlyCollection<UserResponse>> GetAllAsync(
@@ -498,10 +688,30 @@ public class UsersControllerTests
             return Task.FromResult(GetAllResult);
         }
 
+        public Task<PagedUserResponse> GetPagedAsync(
+            PagedUserQueryParams? queryParams = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            LastPagedQueryParams = queryParams;
+            return Task.FromResult(
+                new PagedUserResponse
+                {
+                    Page = queryParams?.Page ?? 1,
+                    PageSize = queryParams?.PageSize ?? 25,
+                    TotalCount = GetAllResult.Count,
+                    Data = [.. GetAllResult],
+                }
+            );
+        }
+
         public Task<UserResponse?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(GetByIdResult);
         }
+
+        public Task<UserNameResponse?> GetNameByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(UserNames.GetValueOrDefault(id));
 
         public Task<UserResponse> CreateAsync(UserRequestDto request, CancellationToken cancellationToken = default)
         {

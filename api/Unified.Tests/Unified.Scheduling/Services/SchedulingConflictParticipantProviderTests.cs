@@ -438,9 +438,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
         var participants = await _provider.GetParticipantsAsync(CreateQuery(), TestContext.Current.CancellationToken);
 
         Assert.Equal(2, participants.Count);
-        var participant = Assert.Single(
-            participants,
-            item => item.EventTypeCode == SchedulingConstants.AssignmentEventTypeCode
+        var participant = Assert.Single(participants, item =>
+            item.EventTypeCode == SchedulingConstants.AssignmentEventTypeCode
         );
         Assert.Equal("20", participant.EventId);
         Assert.Equal("Restricted assignment", participant.Title);
@@ -450,9 +449,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
         Assert.Equal(50, participant.SourceEntityId);
         Assert.Equal("scheduling", participant.SourceModule);
         Assert.Equal("America/Vancouver", participant.TimeZoneId);
-        var leaveConflictShift = Assert.Single(
-            participants,
-            item => item.EventTypeCode == SchedulingConstants.ShiftEventTypeCode
+        var leaveConflictShift = Assert.Single(participants, item =>
+            item.EventTypeCode == SchedulingConstants.ShiftEventTypeCode
         );
         Assert.Equal("10", leaveConflictShift.EventId);
         Assert.Equal("Shift", leaveConflictShift.Title);
@@ -574,9 +572,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
         );
 
         Assert.Equal(2, participants.Count);
-        Assert.All(
-            participants,
-            participant => Assert.Equal(SchedulingConstants.SourceModule, participant.SourceModule)
+        Assert.All(participants, participant =>
+            Assert.Equal(SchedulingConstants.SourceModule, participant.SourceModule)
         );
         Assert.Equal(
             SchedulingConstants.ShiftEventTypeCode,
@@ -631,9 +628,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
         );
         Assert.True(participants.Single(participant => participant.EventId == "101").IsInQueryScope);
         Assert.False(participants.Single(participant => participant.EventId == "201").IsInQueryScope);
-        Assert.All(
-            participants.Where(participant => participant.ResourceId == UnrelatedUserId),
-            participant => Assert.False(participant.IsInQueryScope)
+        Assert.All(participants.Where(participant => participant.ResourceId == UnrelatedUserId), participant =>
+            Assert.False(participant.IsInQueryScope)
         );
     }
 
@@ -696,9 +692,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
                 TestContext.Current.CancellationToken
             )
         );
-        Assert.All(
-            participants.Where(participant => participant.ResourceId == UnrelatedUserId),
-            participant => Assert.False(participant.IsInQueryScope)
+        Assert.All(participants.Where(participant => participant.ResourceId == UnrelatedUserId), participant =>
+            Assert.False(participant.IsInQueryScope)
         );
     }
 
@@ -737,9 +732,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
         );
 
         Assert.Equal(new[] { "1000", "1100", "1200" }, participants.Select(participant => participant.EventId).Order());
-        Assert.All(
-            participants,
-            participant => Assert.Equal(SchedulingConstants.ShiftEventTypeCode, participant.EventTypeCode)
+        Assert.All(participants, participant =>
+            Assert.Equal(SchedulingConstants.ShiftEventTypeCode, participant.EventTypeCode)
         );
         Assert.True(participants.Single(participant => participant.EventId == "1000").IsInQueryScope);
         Assert.False(participants.Single(participant => participant.EventId == "1100").IsInQueryScope);
@@ -756,9 +750,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
             TestContext.Current.CancellationToken
         );
 
-        var participant = Assert.Single(
-            participants,
-            item => item.EventTypeCode == SchedulingConstants.AssignmentEventTypeCode
+        var participant = Assert.Single(participants, item =>
+            item.EventTypeCode == SchedulingConstants.AssignmentEventTypeCode
         );
         Assert.Equal("20", participant.EventId);
         Assert.Equal(UserId, participant.ResourceId);
@@ -870,14 +863,12 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
         }
         var availability = SchedulingLoanOutTestServices.CreateAvailability(_db, new TimeZoneService());
         var participants = await _provider.GetParticipantsAsync(CreateQuery(), TestContext.Current.CancellationToken);
-        Assert.DoesNotContain(
-            participants,
-            item => item.ResourceId == MultiLocationUserId && (item.EventId == "300" || item.EventId == "301")
+        Assert.DoesNotContain(participants, item =>
+            item.ResourceId == MultiLocationUserId && (item.EventId == "300" || item.EventId == "301")
         );
         Assert.Contains(participants, item => item.ResourceId == MultiLocationUserId && item.EventId == "400");
-        Assert.Contains(
-            participants,
-            item => item.ResourceId == MultiLocationUserId && item.EventId == "401" && item.SourceEntityId == 400
+        Assert.Contains(participants, item =>
+            item.ResourceId == MultiLocationUserId && item.EventId == "401" && item.SourceEntityId == 400
         );
         Assert.Equal(mixedShift, participants.Any(item => item.ResourceId == UnrelatedUserId && item.EventId == "300"));
         Assert.Equal(mixedShift, participants.Any(item => item.ResourceId == UnrelatedUserId && item.EventId == "301"));
@@ -915,9 +906,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
             entryChecks.OrderBy(item => item.EventId).ThenBy(item => item.ResourceId),
             seriesChecks.OrderBy(item => item.EventId).ThenBy(item => item.ResourceId)
         );
-        Assert.DoesNotContain(
-            publication.Concat(entryChecks),
-            item => item.ResourceId == MultiLocationUserId && (item.EventId == "300" || item.EventId == "301")
+        Assert.DoesNotContain(publication.Concat(entryChecks), item =>
+            item.ResourceId == MultiLocationUserId && (item.EventId == "300" || item.EventId == "301")
         );
         Assert.Contains(publication, item => item.ResourceId == MultiLocationUserId && item.EventId == "401");
         foreach (var eventId in new[] { "300", "301", "400", "401" })
@@ -945,9 +935,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
             },
             TestContext.Current.CancellationToken
         );
-        Assert.Contains(
-            destinationScoped,
-            item => item.ResourceId == MultiLocationUserId && item.EventId == "401" && item.IsInQueryScope
+        Assert.Contains(destinationScoped, item =>
+            item.ResourceId == MultiLocationUserId && item.EventId == "401" && item.IsInQueryScope
         );
     }
 
@@ -1093,9 +1082,8 @@ public sealed class SchedulingConflictParticipantProviderTests : IAsyncLifetime
         );
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
         var participants = await _provider.GetParticipantsAsync(CreateQuery(), TestContext.Current.CancellationToken);
-        Assert.DoesNotContain(
-            participants,
-            item => item.ResourceId == MultiLocationUserId && (item.EventId == "300" || item.EventId == "301")
+        Assert.DoesNotContain(participants, item =>
+            item.ResourceId == MultiLocationUserId && (item.EventId == "300" || item.EventId == "301")
         );
         Assert.Contains(participants, item => item.ResourceId == MultiLocationUserId && item.EventId == "401");
     }

@@ -1,3 +1,4 @@
+import type { UserResponse } from '@/api-access/generated/models/userResponse';
 import UaAlert from '@/shared/components/UaAlert.vue';
 import UaAutocomplete from '@/shared/components/UaAutocomplete.vue';
 import UaAuditDisplay from '@/shared/components/UaAuditDisplay.vue';
@@ -8,10 +9,12 @@ import UaModal from '@/shared/components/UaModal.vue';
 import UaPageHeader from '@/shared/components/UaPageHeader.vue';
 import UaPlaceholderPage from '@/shared/components/UaPlaceholderPage.vue';
 import UaTextField from '@/shared/components/UaTextField.vue';
+import { useUsersStore } from '@/stores/Users';
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeAll, describe, expect, it } from 'vitest';
+import type { Pinia } from 'pinia';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createVuetify } from 'vuetify';
-import { getGetApiUsersIdMockHandler, getGetApiUsersIdResponseMock } from '@/api-access/generated/users/users.msw';
+import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { createTestApp } from '../../helpers/createTestApp';
 
@@ -31,33 +34,96 @@ describe('UaPageHeader', () => {
 });
 
 describe('UaAuditDisplay', () => {
-  it('fetches and displays the latest audit user and timestamp in the requested time zone', async () => {
+  const storedUser: UserResponse = {
+    id: 'user-2',
+    firstName: 'Taylor',
+    lastName: 'Ng',
+    idirName: 'tng',
+    isEnabled: true,
+    email: 'taylor.ng@example.com',
+    gender: 'Other',
+    employeeNumber: '2',
+  };
+  let pinia: Pinia;
+
+  beforeEach(async () => {
+    ({ pinia } = await createTestApp({ loadConfig: false }));
+  });
+
+  it('formats a user from the store without requesting user data', async () => {
+    useUsersStore(pinia).allUsers = [{ ...storedUser, firstName: '', lastName: '' }];
+    let requestedUserData = false;
     server.use(
-      getGetApiUsersIdMockHandler(
-        getGetApiUsersIdResponseMock({
-          id: 'user-2',
-          firstName: 'Taylor',
-          lastName: 'Ng',
-          idirName: 'tng',
-        }),
-      ),
+      http.get(/\/api\/users(?:\/.*)?$/, () => {
+        requestedUserData = true;
+        return new HttpResponse(null, { status: 404 });
+      }),
     );
     const wrapper = mount(UaAuditDisplay, {
-      props: {
-        audit: {
-          createdById: 'user-1',
-          createdOn: '2026-08-11T16:00:00Z',
-          updatedById: 'user-2',
-          updatedOn: '2026-08-11T17:30:00Z',
-        },
-        timeZone: 'America/Vancouver',
-      },
+      props: { audit: { createdById: storedUser.id } },
+      global: { plugins: [pinia] },
     });
-    await flushPromises();
 
-    expect(wrapper.text()).toContain('Taylor Ng');
-    expect(wrapper.text()).toContain('August 11, 2026 at 10:30 AM');
+    expect(wrapper.text()).toBe('tng');
+    await flushPromises();
+    expect(requestedUserData).toBe(false);
   });
+
+  it('requests only the selected user name when the user is missing from the store', async () => {
+    useUsersStore(pinia).allUsers = [storedUser];
+    const requestedUsers: string[] = [];
+    server.use(
+      http.get('*/api/users', () => {
+        requestedUsers.push('all users');
+        return HttpResponse.json([]);
+      }),
+      http.get('*/api/users/:id/name', ({ params }) => {
+        requestedUsers.push(String(params.id));
+        return HttpResponse.json({ firstName: 'Jane', lastName: 'Smith' });
+      }),
+    );
+    const wrapper = mount(UaAuditDisplay, {
+      props: { audit: { createdById: 'user-1' } },
+      global: { plugins: [pinia] },
+    });
+
+    await vi.waitFor(() => expect(wrapper.text()).toBe('Jane Smith'));
+    expect(requestedUsers).toEqual(['user-1']);
+  });
+
+  it.each([
+    { mode: undefined, name: 'Taylor Ng', time: '10:30 AM' },
+    { mode: 'created', name: 'Jane Smith', time: '9:00 AM' },
+    { mode: 'updated', name: 'Taylor Ng', time: '10:30 AM' },
+  ] as const)(
+    'displays the selected audit user and timestamp in the requested time zone ($mode)',
+    async ({ mode, name, time }) => {
+      server.use(
+        http.get('*/api/users/:id/name', ({ params }) =>
+          HttpResponse.json(
+            params.id === 'user-1' ? { firstName: 'Jane', lastName: 'Smith' } : { firstName: 'Taylor', lastName: 'Ng' },
+          ),
+        ),
+      );
+      const wrapper = mount(UaAuditDisplay, {
+        props: {
+          audit: {
+            createdById: 'user-1',
+            createdOn: '2026-08-11T16:00:00Z',
+            updatedById: 'user-2',
+            updatedOn: '2026-08-11T17:30:00Z',
+          },
+          mode,
+          timeZone: 'America/Vancouver',
+        },
+        global: { plugins: [pinia] },
+      });
+      await flushPromises();
+
+      expect(wrapper.text()).toContain(name);
+      expect(wrapper.text()).toContain(`August 11, 2026 at ${time}`);
+    },
+  );
 
   it('displays Unknown user when the selected audit user ID is absent', () => {
     const wrapper = mount(UaAuditDisplay, {
@@ -68,9 +134,71 @@ describe('UaAuditDisplay', () => {
         },
         timeZone: 'America/Vancouver',
       },
+      global: { plugins: [pinia] },
     });
 
     expect(wrapper.text()).toContain('Unknown user');
+  });
+
+  it.each([
+    { outcome: 'returns 404', response: () => HttpResponse.json({ title: 'Not Found' }, { status: 404 }) },
+    { outcome: 'returns blank names', response: () => HttpResponse.json({ firstName: '', lastName: '' }) },
+  ])('displays Unknown user when the name lookup $outcome', async ({ response }) => {
+    let lookupRequested = false;
+    server.use(
+      http.get('*/api/users/audit-user/name', () => {
+        lookupRequested = true;
+        return response();
+      }),
+    );
+    const wrapper = mount(UaAuditDisplay, {
+      props: { audit: { createdById: 'audit-user' } },
+      global: { plugins: [pinia] },
+    });
+
+    await vi.waitFor(() => expect(lookupRequested).toBe(true));
+    await flushPromises();
+
+    expect(wrapper.text()).toBe('Unknown user');
+  });
+
+  it.each(['API', 'store'])('keeps the current %s name when an earlier lookup finishes', async (source) => {
+    if (source === 'store') {
+      useUsersStore(pinia).allUsers = [storedUser];
+    }
+    let firstLookupStarted = false;
+    let secondLookupStarted = false;
+    let completeFirstLookup!: () => void;
+    const pendingFirstLookup = new Promise<void>((resolve) => {
+      completeFirstLookup = resolve;
+    });
+    server.use(
+      http.get('*/api/users/user-1/name', async () => {
+        firstLookupStarted = true;
+        await pendingFirstLookup;
+        return HttpResponse.json({ firstName: 'Jane', lastName: 'Smith' });
+      }),
+      http.get('*/api/users/user-2/name', () => {
+        secondLookupStarted = true;
+        return HttpResponse.json({ firstName: 'Taylor', lastName: 'Ng' });
+      }),
+    );
+    const wrapper = mount(UaAuditDisplay, {
+      props: { audit: { createdById: 'user-1' } },
+      global: { plugins: [pinia] },
+    });
+
+    try {
+      await vi.waitFor(() => expect(firstLookupStarted).toBe(true));
+      await wrapper.setProps({ audit: { createdById: 'user-2' } });
+      await vi.waitFor(() => expect(wrapper.text()).toBe('Taylor Ng'));
+    } finally {
+      completeFirstLookup();
+      await flushPromises();
+    }
+
+    expect(wrapper.text()).toBe('Taylor Ng');
+    expect(secondLookupStarted).toBe(source === 'API');
   });
 });
 
@@ -173,6 +301,33 @@ describe('UaAutocomplete', () => {
 
     await wrapper.findComponent({ name: 'VAutocomplete' }).vm.$emit('update:search', 'jan');
     expect(wrapper.emitted('update:search')?.[0]).toEqual(['jan']);
+    expect(wrapper.findComponent({ name: 'VAutocomplete' }).props('noFilter')).toBe(true);
+    expect(wrapper.findComponent({ name: 'VAutocomplete' }).props('autocomplete')).toBe('on');
+    expect(wrapper.findComponent({ name: 'VAutocomplete' }).props('clearOnSelect')).toBe(true);
+  });
+
+  it('allows browser autocomplete to be disabled', () => {
+    const wrapper = mount(UaAutocomplete, {
+      props: {
+        items: [{ code: '1', description: 'Jane Doe' }],
+        browserAutocomplete: 'off',
+      },
+      global: { plugins: [vuetify] },
+    });
+
+    expect(wrapper.findComponent({ name: 'VAutocomplete' }).props('autocomplete')).toBe('off');
+  });
+
+  it('supports client-side filtering when requested', () => {
+    const wrapper = mount(UaAutocomplete, {
+      props: {
+        items: [{ code: '1', description: 'Jane Doe' }],
+        clientFilter: true,
+      },
+      global: { plugins: [vuetify] },
+    });
+
+    expect(wrapper.findComponent({ name: 'VAutocomplete' }).props('noFilter')).toBe(false);
   });
 });
 

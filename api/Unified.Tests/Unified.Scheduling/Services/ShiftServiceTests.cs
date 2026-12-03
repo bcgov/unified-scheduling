@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentValidation;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,7 @@ using Unified.Db.Models.Lookup;
 using Unified.Db.Models.Scheduling;
 using Unified.Db.Models.Stats;
 using Unified.Db.Models.UserManagement;
+using Unified.Infrastructure.ErrorHandling;
 using Unified.Leave.Conflicts;
 using Unified.Leave.FeatureFlags;
 using Unified.LoanOut.Constants;
@@ -350,14 +352,11 @@ public class ShiftServiceTests : IAsyncLifetime
             TestContext.Current.CancellationToken
         );
         Assert.Equal(2, entries.Count);
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Null(entry.LunchAvailableMinutes);
-                Assert.Null(entry.WorkedLunchMinutes);
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Null(entry.LunchAvailableMinutes);
+            Assert.Null(entry.WorkedLunchMinutes);
+        });
     }
 
     [Fact]
@@ -519,14 +518,11 @@ public class ShiftServiceTests : IAsyncLifetime
             .ShiftEntries.Where(x => x.ShiftSeriesId == created.Id)
             .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, entries.Count);
-        Assert.All(
-            entries,
-            entry =>
-            {
-                Assert.Equal(45, entry.LunchAvailableMinutes);
-                Assert.Equal(15, entry.WorkedLunchMinutes);
-            }
-        );
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(45, entry.LunchAvailableMinutes);
+            Assert.Equal(15, entry.WorkedLunchMinutes);
+        });
     }
 
     [Fact]
@@ -700,15 +696,12 @@ public class ShiftServiceTests : IAsyncLifetime
             .OrderBy(x => x.SeriesStartAtUtc)
             .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, events.Count);
-        Assert.All(
-            events,
-            x =>
-            {
-                Assert.False(x.IsException);
-                Assert.Equal("Updated", x.Title);
-                Assert.Equal(CalendarEventStatusTypeCodes.Draft, x.StatusTypeCode);
-            }
-        );
+        Assert.All(events, x =>
+        {
+            Assert.False(x.IsException);
+            Assert.Equal("Updated", x.Title);
+            Assert.Equal(CalendarEventStatusTypeCodes.Draft, x.StatusTypeCode);
+        });
 
         var generatedEvent = events.First();
         var shiftEntry = await _dbContext
@@ -1158,9 +1151,8 @@ public class ShiftServiceTests : IAsyncLifetime
             .ShiftEntries.Include(entry => entry.Users)
             .Where(entry => entry.ShiftSeriesId == created.Id)
             .ToListAsync(TestContext.Current.CancellationToken);
-        Assert.All(
-            entries,
-            entry => Assert.Equal([UserB, UserC], entry.Users.Select(user => user.UserId).Order().ToArray())
+        Assert.All(entries, entry =>
+            Assert.Equal([UserB, UserC], entry.Users.Select(user => user.UserId).Order().ToArray())
         );
     }
 
@@ -1382,16 +1374,13 @@ public class ShiftServiceTests : IAsyncLifetime
             .Events.Where(x => x.Id == generatedEntry.EventId || x.Id == exceptionEntry.EventId)
             .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, childEvents.Count);
-        Assert.All(
-            childEvents,
-            childEvent =>
-            {
-                Assert.Equal(CalendarEventStatusTypeCodes.Cancelled, childEvent.StatusTypeCode);
-                Assert.NotNull(childEvent.CancelledAt);
-                Assert.Equal(CancelledByUser, childEvent.CancelledByUserId);
-                Assert.Equal("no staff", childEvent.CancellationReason);
-            }
-        );
+        Assert.All(childEvents, childEvent =>
+        {
+            Assert.Equal(CalendarEventStatusTypeCodes.Cancelled, childEvent.StatusTypeCode);
+            Assert.NotNull(childEvent.CancelledAt);
+            Assert.Equal(CancelledByUser, childEvent.CancelledByUserId);
+            Assert.Equal("no staff", childEvent.CancellationReason);
+        });
     }
 
     [Fact]
@@ -1508,19 +1497,15 @@ public class ShiftServiceTests : IAsyncLifetime
             .ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, retainedEntries.Count);
         Assert.All(retainedEntries, entry => Assert.Null(entry.ShiftSeriesId));
-        Assert.Contains(
-            retainedEntries,
-            entry =>
-                entry.EventId == activeEntry.EventId
-                && entry.Event!.StatusTypeCode == CalendarEventStatusTypeCodes.Active
-                && entry.Event.EventSeriesId is null
+        Assert.Contains(retainedEntries, entry =>
+            entry.EventId == activeEntry.EventId
+            && entry.Event!.StatusTypeCode == CalendarEventStatusTypeCodes.Active
+            && entry.Event.EventSeriesId is null
         );
-        Assert.Contains(
-            retainedEntries,
-            entry =>
-                entry.EventId == cancelledEntry.EventId
-                && entry.Event!.StatusTypeCode == CalendarEventStatusTypeCodes.Cancelled
-                && entry.Event.EventSeriesId is null
+        Assert.Contains(retainedEntries, entry =>
+            entry.EventId == cancelledEntry.EventId
+            && entry.Event!.StatusTypeCode == CalendarEventStatusTypeCodes.Cancelled
+            && entry.Event.EventSeriesId is null
         );
     }
 
@@ -2115,11 +2100,16 @@ public class ShiftServiceTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(CalendarEventStatusTypeCodes.Active)]
     [InlineData(CalendarEventStatusTypeCodes.Cancelled)]
-    public async Task UpdateShiftEntryAsync_WhenEntryIsNotDraft_ThrowsAndDoesNotMutate(string statusTypeCode)
+    [InlineData("unsupported")]
+    public async Task UpdateShiftEntryAsync_WhenStatusIsUnsupported_ThrowsAndDoesNotMutate(string statusTypeCode)
     {
         // Arrange
+        if (statusTypeCode == "unsupported")
+        {
+            _dbContext.Add(CreateStatusType(statusTypeCode));
+            await _dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
         var entry = await AddShiftEntryAsync(title: "Original", userIds: [UserA], statusTypeCode: statusTypeCode);
 
         // Act / Assert
@@ -2137,6 +2127,166 @@ public class ShiftServiceTests : IAsyncLifetime
             .SingleAsync(shiftEntry => shiftEntry.Id == entry.Id, TestContext.Current.CancellationToken);
         Assert.Equal("Original", unchanged.Event!.Title);
         Assert.Equal([UserA], unchanged.Users.Select(user => user.UserId).ToArray());
+    }
+
+    [Fact]
+    public async Task UpdateShiftEntryAsync_WhenPublishedAfterLoadingDraft_RequiresAssignmentPermissionForReplacement()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var request = CreateShiftEntryRequest();
+        var draft = await _service.CreateShiftEntryAsync(request, ct);
+        var published = (await _service.PublishShiftEntryAsync(draft.Id, ct))!;
+        _dbContext.ChangeTracker.Clear();
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            _service.UpdateShiftEntryAsync(
+                draft.Id,
+                request with
+                {
+                    AssignmentEntryLinks = [],
+                    ConcurrencyToken = published.ConcurrencyToken,
+                },
+                ct
+            )
+        );
+
+        var updated = await _service.UpdateShiftEntryAsync(
+            draft.Id,
+            request with
+            {
+                Title = "Corrected shift",
+                ConcurrencyToken = published.ConcurrencyToken,
+            },
+            ct
+        );
+        Assert.Equal("Corrected shift", updated!.Title);
+        Assert.Equal(CalendarEventStatusTypeCodes.Active, updated.StatusTypeCode);
+    }
+
+    [Fact]
+    public async Task UpdateShiftEntryAsync_WhenPublishedAndVersionIsStale_PreservesPublishedShift()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var request = CreateShiftEntryRequest();
+        var draft = await _service.CreateShiftEntryAsync(request, ct);
+        var published = (await _service.PublishShiftEntryAsync(draft.Id, ct))!;
+        _dbContext.ChangeTracker.Clear();
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            _service.UpdateShiftEntryAsync(
+                published.Id,
+                request with
+                {
+                    Title = "Stale edit",
+                    ConcurrencyToken = published.ConcurrencyToken + 1u,
+                },
+                ct
+            )
+        );
+
+        var stored = (await _service.GetShiftEntryByIdAsync(published.Id, ct))!;
+        Assert.Equal(published.Title, stored.Title);
+        Assert.Equal(CalendarEventStatusTypeCodes.Active, stored.StatusTypeCode);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(true, null)]
+    public async Task UpdateShiftEntryAsync_WhenPublished_PreservesIdentityAndSeries(bool recurring, bool? omitSeriesId)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        ShiftSeriesResponse? series = recurring
+            ? await _service.CreateShiftSeriesAsync(CreateShiftSeriesRequest(recurrenceRule: "FREQ=DAILY;COUNT=2"), ct)
+            : null;
+        ShiftEntryResponse[] entries = series is null
+            ? [await _service.CreateShiftEntryAsync(CreateShiftEntryRequest(), ct)]
+            : (await _service.GetShiftEntriesAsync(new ShiftEntryQueryParams { ShiftSeriesId = series.Id }, ct))
+                .OrderBy(entry => entry.StartAtUtc)
+                .ToArray();
+        var published = (await _service.PublishShiftEntryAsync(entries[0].Id, ct))!;
+        var request = CreateShiftEntryRequest(
+            title: "Corrected shift",
+            userIds: [UserB],
+            startAtUtc: published.StartAtUtc.AddHours(1),
+            endAtUtc: published.EndAtUtc!.Value.AddHours(1)
+        ) with
+        {
+            ConcurrencyToken = published.ConcurrencyToken,
+        };
+
+        // Both an omitted JSON field and explicit null must bind to a request that preserves the persisted series.
+        var body = JsonSerializer.SerializeToNode(request)!.AsObject();
+        if (omitSeriesId == true)
+            body.Remove(nameof(ShiftEntryUpdateRequest.ShiftSeriesId));
+        else if (omitSeriesId is null)
+            body[nameof(ShiftEntryUpdateRequest.ShiftSeriesId)] = JsonSerializer.SerializeToNode(
+                published.ShiftSeriesId
+            );
+        var updated = await _service.UpdateShiftEntryAsync(
+            published.Id,
+            body.Deserialize<ShiftEntryUpdateRequest>()!,
+            ct
+        );
+
+        Assert.NotNull(updated);
+        Assert.Equal(published.Id, updated.Id);
+        Assert.Equal(published.EventId, updated.EventId);
+        Assert.Equal(published.ShiftSeriesId, updated.ShiftSeriesId);
+        Assert.Equal(published.EventSeriesId, updated.EventSeriesId);
+        Assert.Equal(published.SeriesStartAtUtc, updated.SeriesStartAtUtc);
+        Assert.Equal(CalendarEventStatusTypeCodes.Active, updated.StatusTypeCode);
+        Assert.Equal(request.StartAtUtc, updated.StartAtUtc);
+        Assert.Equal([UserB], updated.UserIds);
+        _dbContext.ChangeTracker.Clear();
+        var stored = await _dbContext
+            .ShiftEntries.Include(entry => entry.Event)
+            .SingleAsync(entry => entry.Id == published.Id, ct);
+        Assert.Equal(published.ShiftSeriesId, stored.ShiftSeriesId);
+        Assert.Equal(published.EventSeriesId, stored.Event!.EventSeriesId);
+        if (series is not null)
+        {
+            Assert.True(updated.IsException);
+            var sibling = (await _service.GetShiftEntryByIdAsync(entries[1].Id, ct))!;
+            Assert.Equal(entries[1].StartAtUtc, sibling.StartAtUtc);
+            Assert.Equal(entries[1].Title, sibling.Title);
+            Assert.Equal(CalendarEventStatusTypeCodes.Draft, sibling.StatusTypeCode);
+            var parent = (await _service.GetShiftSeriesByIdAsync(series.Id, ct))!;
+            Assert.Equal(series.Title, parent.Title);
+            Assert.Equal(CalendarEventStatusTypeCodes.Draft, parent.StatusTypeCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateShiftEntryAsync_WhenPublishedAndDifferentSeriesRequested_RejectsMove(bool recurring)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var series = recurring ? await _service.CreateShiftSeriesAsync(CreateShiftSeriesRequest(), ct) : null;
+        var entry = series is null
+            ? await _service.CreateShiftEntryAsync(CreateShiftEntryRequest(), ct)
+            : (
+                await _service.GetShiftEntriesAsync(new ShiftEntryQueryParams { ShiftSeriesId = series.Id }, ct)
+            ).Single();
+        var published = (await _service.PublishShiftEntryAsync(entry.Id, ct))!;
+        var other = await _service.CreateShiftSeriesAsync(CreateShiftSeriesRequest(title: "Other series"), ct);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.UpdateShiftEntryAsync(
+                entry.Id,
+                CreateShiftEntryRequest(shiftSeriesId: other.Id) with
+                {
+                    ConcurrencyToken = published.ConcurrencyToken,
+                },
+                ct
+            )
+        );
+        var stored = (await _service.GetShiftEntryByIdAsync(entry.Id, ct))!;
+        Assert.Equal(published.ShiftSeriesId, stored.ShiftSeriesId);
+        Assert.Equal(published.EventSeriesId, stored.EventSeriesId);
     }
 
     [Fact]
@@ -2213,6 +2363,60 @@ public class ShiftServiceTests : IAsyncLifetime
             TestContext.Current.CancellationToken
         );
         Assert.Equal(CalendarEventStatusTypeCodes.Draft, eventEntity.StatusTypeCode);
+    }
+
+    [Fact]
+    public async Task GetEntryPublicationBlockersAsync_WithSeveralConflictingShifts_ReturnsEachEmployeeAndPairOnce()
+    {
+        var start = new DateTimeOffset(2026, 6, 1, 16, 0, 0, TimeSpan.Zero);
+        var existing = await AddShiftEntryAsync(
+            locationId: 5,
+            startAtUtc: start,
+            endAtUtc: start.AddHours(1),
+            userIds: [UserA, UserB],
+            statusTypeCode: CalendarEventStatusTypeCodes.Active
+        );
+        var overnight = await AddShiftEntryAsync(
+            locationId: 5,
+            startAtUtc: start.AddMinutes(30),
+            endAtUtc: start.AddHours(18),
+            userIds: [UserA, UserB]
+        );
+        var sameDate = await AddShiftEntryAsync(
+            locationId: 5,
+            startAtUtc: start.AddHours(2),
+            endAtUtc: start.AddHours(4)
+        );
+        var followingDate = await AddShiftEntryAsync(locationId: 5, startAtUtc: start.AddHours(17));
+
+        var blockers = await _service.GetEntryPublicationBlockersAsync(
+            [overnight.Id, sameDate.Id, followingDate.Id, overnight.Id],
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(5, blockers.Count);
+        Assert.Equal(4, blockers.Count(blocker => blocker.UserId == UserA));
+        var secondEmployee = Assert.Single(blockers, blocker => blocker.UserId == UserB);
+        Assert.Equal(ShiftConflictKind.StartDate, secondEmployee.Kind);
+        Assert.Equal(overnight.EventId, secondEmployee.FirstShift.EventId);
+        Assert.Equal(existing.EventId, secondEmployee.SecondShift.EventId);
+        var overlap = Assert.Single(blockers, blocker => blocker.Kind == ShiftConflictKind.Overlap);
+        Assert.Equal(overnight.Id, overlap.FirstShift.ShiftEntryId);
+        Assert.Equal(followingDate.Id, overlap.SecondShift.ShiftEntryId);
+        Assert.Equal(start.AddHours(17), overlap.SecondShift.StartAtUtc);
+        var zones = new TimeZoneService();
+        var detector = new ShiftConflictService(
+            _dbContext,
+            zones,
+            SchedulingLoanOutTestServices.CreateAvailability(_dbContext, zones)
+        );
+        var repeatedEntries = await detector.CollectConflictsAsync(
+            [overnight, sameDate, followingDate, overnight],
+            [],
+            TestContext.Current.CancellationToken
+        );
+        Assert.Equal(5, repeatedEntries.Count);
+        Assert.True(blockers.ToHashSet().SetEquals(repeatedEntries));
     }
 
     [Fact]
@@ -2481,28 +2685,25 @@ public class ShiftServiceTests : IAsyncLifetime
             copied.Select(entry => entry.Event!.StartAtUtc)
         );
         Assert.Equal(overrideFirstTime ? 2 : 1, copied.Select(entry => entry.ShiftSeriesId).Distinct().Count());
-        Assert.All(
-            copied,
-            entry =>
+        Assert.All(copied, entry =>
+        {
+            if (singleDateRange)
             {
-                if (singleDateRange)
-                {
-                    Assert.Null(entry.ShiftSeriesId);
-                    Assert.Null(entry.Event!.EventSeriesId);
-                }
-                else
-                    Assert.NotNull(entry.ShiftSeriesId);
-                Assert.Equal(entry.Event!.StartAtUtc.AddHours(7), entry.Event.EndAtUtc);
-                Assert.Equal(UserA, Assert.Single(entry.Users).UserId);
-                Assert.Equal(30, entry.LunchAvailableMinutes);
-                Assert.Equal(15, entry.WorkedLunchMinutes);
-                if (entry.ShiftSeries is not null)
-                {
-                    Assert.Equal(30, entry.ShiftSeries.LunchAvailableMinutes);
-                    Assert.Equal(15, entry.ShiftSeries.WorkedLunchMinutes);
-                }
+                Assert.Null(entry.ShiftSeriesId);
+                Assert.Null(entry.Event!.EventSeriesId);
             }
-        );
+            else
+                Assert.NotNull(entry.ShiftSeriesId);
+            Assert.Equal(entry.Event!.StartAtUtc.AddHours(7), entry.Event.EndAtUtc);
+            Assert.Equal(UserA, Assert.Single(entry.Users).UserId);
+            Assert.Equal(30, entry.LunchAvailableMinutes);
+            Assert.Equal(15, entry.WorkedLunchMinutes);
+            if (entry.ShiftSeries is not null)
+            {
+                Assert.Equal(30, entry.ShiftSeries.LunchAvailableMinutes);
+                Assert.Equal(15, entry.ShiftSeries.WorkedLunchMinutes);
+            }
+        });
         var originals = await _dbContext
             .ShiftEntries.Include(entry => entry.Event)
             .Where(entry => entry.ShiftSeriesId == source.Id)
@@ -2759,9 +2960,8 @@ public class ShiftServiceTests : IAsyncLifetime
             .Include(entry => entry.Users)
             .Where(entry => entry.Event!.LocationId == destinationLocationId)
             .ToListAsync(cancellationToken);
-        Assert.All(
-            calendarEvents,
-            entry => Assert.Equal(seriesId, ShiftResponseMapper.ToCalendarEventResponse(entry).ShiftSeriesId)
+        Assert.All(calendarEvents, entry =>
+            Assert.Equal(seriesId, ShiftResponseMapper.ToCalendarEventResponse(entry).ShiftSeriesId)
         );
     }
 

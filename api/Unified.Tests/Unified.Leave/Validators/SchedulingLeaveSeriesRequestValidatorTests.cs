@@ -62,9 +62,8 @@ public sealed class SchedulingLeaveSeriesRequestValidatorTests
         var result = await CreateValidator(recurrence)
             .TestValidateAsync(CreateRequest(), cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Contains(
-            result.Errors,
-            e => e.PropertyName == "RecurrenceRule" && e.ErrorMessage.StartsWith("The recurrence rule is invalid:")
+        Assert.Contains(result.Errors, e =>
+            e.PropertyName == "RecurrenceRule" && e.ErrorMessage.StartsWith("The recurrence rule is invalid:")
         );
     }
 

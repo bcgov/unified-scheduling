@@ -36,6 +36,7 @@ internal sealed class SsDryRunSimulation(
         DataMigrationSourceOptions source,
         int batchSize,
         Func<CancellationToken, Task> fence,
+        Func<Dictionary<string, List<SsRow>>, CancellationToken, Task> rememberSource,
         CancellationToken ct
     )
     {
@@ -70,6 +71,7 @@ internal sealed class SsDryRunSimulation(
             ct,
             boundary
         );
+        await rememberSource(rows, ct);
         var connection = new NpgsqlConnectionStringBuilder(source.ConnectionString);
         var inputHash = SsWriteSession.Hash(
             new
@@ -89,12 +91,15 @@ internal sealed class SsDryRunSimulation(
                     .ToArray(),
             }
         );
+        var includeExcused = source.Jobs.Training.IncludeExcused;
         var configHash = SsWriteSession.Hash(
             new
             {
                 Version = typeof(SsDryRunSimulation).Assembly.ManifestModule.ModuleVersionId,
                 source.CutoverDate,
                 source.HistoryStartDate,
+                // Changing the Training excused-user switch invalidates Training/Report simulation parents.
+                TrainingIncludeExcused = includeExcused,
                 Flags = configuration
                     .AsEnumerable()
                     .Where(x =>
@@ -173,7 +178,7 @@ internal sealed class SsDryRunSimulation(
                     SimulationSchema = schema,
                 };
                 BoundTracking(hydrated, batchSize, fence);
-                await WriteAsync(parent.Run.Job, rows, hydrated, boundary, ct);
+                await WriteAsync(parent.Run.Job, rows, hydrated, boundary, includeExcused, ct);
                 db.ChangeTracker.Clear();
                 if (
                     hydrated.Outcomes.Any(x => x.Outcome is "Rejected" or "Failed" or "NeedsAction" or "DroppedBadData")
@@ -196,7 +201,7 @@ internal sealed class SsDryRunSimulation(
             }
             else
             {
-                await WriteAsync(run.Job, rows, session, boundary, ct);
+                await WriteAsync(run.Job, rows, session, boundary, includeExcused, ct);
                 var receipt = await CandidateAsync(run.Id, ns, ct);
                 manifest = new DataMigrationSimulation
                 {
@@ -291,13 +296,14 @@ internal sealed class SsDryRunSimulation(
         Dictionary<string, List<SsRow>> rows,
         SsWriteSession session,
         DateTimeOffset boundary,
+        bool includeExcused,
         CancellationToken ct
     )
     {
         if (job == "MyTeam")
             await myTeam.WriteAsync(rows, session, boundary, ct);
         else if (job == "Training")
-            await training.WriteAsync(rows, session, boundary, ct);
+            await training.WriteAsync(rows, session, includeExcused, ct); // Training has no history date limit.
         else if (job == "Scheduling")
         {
             await scheduling.WriteAsync(rows, session, boundary, ct);
@@ -361,8 +367,7 @@ internal sealed class SsDryRunSimulation(
         {
             var metadata = db.Model.GetEntityTypes().First(x => x.GetTableName() == table);
             var store = Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.Table(table, metadata.GetSchema());
-            var keys =
-                metadata.FindPrimaryKey()?.Properties.Select(x => "t." + Q(x.GetColumnName(store)!)).ToArray()
+            var keys = metadata.FindPrimaryKey()?.Properties.Select(x => "t." + Q(x.GetColumnName(store)!)).ToArray()
                 ?? throw new SsReject("SimulationUnkeyedTableUnsupported");
             var json =
                 table == "Users"

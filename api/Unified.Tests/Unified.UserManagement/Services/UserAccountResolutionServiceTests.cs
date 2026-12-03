@@ -209,9 +209,8 @@ public class UserAccountResolutionServiceTests : IAsyncLifetime
         Assert.False(result.PendingRegistration);
         Assert.NotNull(result.LastLogin);
         Assert.NotNull(result.HomeLocation);
-        Assert.Contains(
-            result.ActiveUserRoles,
-            ur => ur.Role.RolePermissions.Any(rp => rp.PermissionId == Permissions.ShiftsEdit.ToString())
+        Assert.Contains(result.ActiveUserRoles, ur =>
+            ur.Role.RolePermissions.Any(rp => rp.PermissionId == Permissions.ShiftsEdit.ToString())
         );
 
         await connection.DisposeAsync();
@@ -361,8 +360,7 @@ public class UserAccountResolutionServiceTests : IAsyncLifetime
         DateTimeOffset? lastLogin
     )
     {
-        var location =
-            await dbContext.Locations.FindAsync([1], TestContext.Current.CancellationToken)
+        var location = await dbContext.Locations.FindAsync([1], TestContext.Current.CancellationToken)
             ?? new Location
             {
                 Id = 1,
@@ -371,11 +369,10 @@ public class UserAccountResolutionServiceTests : IAsyncLifetime
                 Timezone = "America/Vancouver",
                 CreatedOn = DateTimeOffset.UtcNow,
             };
-        var permission =
-            await dbContext.Permissions.FindAsync(
-                [Permissions.ShiftsEdit.ToString()],
-                TestContext.Current.CancellationToken
-            )
+        var permission = await dbContext.Permissions.FindAsync(
+            [Permissions.ShiftsEdit.ToString()],
+            TestContext.Current.CancellationToken
+        )
             ?? new Permission
             {
                 Id = Permissions.ShiftsEdit.ToString(),
@@ -383,8 +380,7 @@ public class UserAccountResolutionServiceTests : IAsyncLifetime
                 Description = "Edit shifts",
                 CreatedOn = DateTimeOffset.UtcNow,
             };
-        var role =
-            await dbContext.Roles.FindAsync([1], TestContext.Current.CancellationToken)
+        var role = await dbContext.Roles.FindAsync([1], TestContext.Current.CancellationToken)
             ?? new Role
             {
                 Id = 1,

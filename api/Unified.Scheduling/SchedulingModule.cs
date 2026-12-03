@@ -62,9 +62,8 @@ public static class SchedulingModule
             return services;
 
         services.AddTransient<SchedulingConcurrencyOperationTransformer>();
-        services.Configure<OpenApiOptions>(
-            "v1",
-            options => options.AddOperationTransformer<SchedulingConcurrencyOperationTransformer>()
+        services.Configure<OpenApiOptions>("v1", options =>
+            options.AddOperationTransformer<SchedulingConcurrencyOperationTransformer>()
         );
 
         if (!CalendarModule.IsModuleEnabled(config))
@@ -150,27 +149,23 @@ public static class SchedulingModule
 
         services
             .AddAuthorizationBuilder()
-            .AddPolicy(
-                SchedulingPolicies.SchedulePublishWithView,
-                policy =>
-                    policy
-                        .RequireAuthenticatedUser()
-                        .AddRequirements(new PermissionRequirement(nameof(Permissions.SchedulePublish)))
-                        .RequireAssertion(context =>
-                            context.User.HasClaim(UnifiedClaimTypes.Permission, nameof(Permissions.ShiftsView))
-                            || context.User.HasClaim(UnifiedClaimTypes.Permission, nameof(Permissions.AssignmentsView))
-                        )
+            .AddPolicy(SchedulingPolicies.SchedulePublishWithView, policy =>
+                policy
+                    .RequireAuthenticatedUser()
+                    .AddRequirements(new PermissionRequirement(nameof(Permissions.SchedulePublish)))
+                    .RequireAssertion(context =>
+                        context.User.HasClaim(UnifiedClaimTypes.Permission, nameof(Permissions.ShiftsView))
+                        || context.User.HasClaim(UnifiedClaimTypes.Permission, nameof(Permissions.AssignmentsView))
+                    )
             )
-            .AddPolicy(
-                SchedulingPolicies.ScheduleDistributeWithView,
-                policy =>
-                    policy
-                        .RequireAuthenticatedUser()
-                        .AddRequirements(new PermissionRequirement(nameof(Permissions.ScheduleViewDistribute)))
-                        .RequireAssertion(context =>
-                            context.User.HasClaim(UnifiedClaimTypes.Permission, nameof(Permissions.ShiftsView))
-                            || context.User.HasClaim(UnifiedClaimTypes.Permission, nameof(Permissions.AssignmentsView))
-                        )
+            .AddPolicy(SchedulingPolicies.ScheduleDistributeWithView, policy =>
+                policy
+                    .RequireAuthenticatedUser()
+                    .AddRequirements(new PermissionRequirement(nameof(Permissions.ScheduleViewDistribute)))
+                    .RequireAssertion(context =>
+                        context.User.HasClaim(UnifiedClaimTypes.Permission, nameof(Permissions.ShiftsView))
+                        || context.User.HasClaim(UnifiedClaimTypes.Permission, nameof(Permissions.AssignmentsView))
+                    )
             )
             .AddPermissionPolicy(Permissions.ShiftsView)
             .AddPermissionPolicy(Permissions.ShiftsCreateAndAssign)

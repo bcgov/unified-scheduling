@@ -43,13 +43,11 @@ public class AssignmentEntryConfiguration : BaseEntityConfiguration<AssignmentEn
             .HasForeignKey(b => b.SubCategoryId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        builder.ToTable(
-            "AssignmentEntries",
-            table =>
-                table.HasCheckConstraint(
-                    "CK_AssignmentEntries_CapacityNonNegative",
-                    "\"Capacity\" >= 0"
-                )
+        builder.ToTable("AssignmentEntries", table =>
+            table.HasCheckConstraint(
+                "CK_AssignmentEntries_CapacityNonNegative",
+                "\"Capacity\" >= 0"
+            )
         );
 
         base.Configure(builder);

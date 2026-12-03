@@ -58,14 +58,12 @@ public class UnifiedClaimsTransformerTests : IAsyncLifetime
         Assert.True(result.HasClaim(UnifiedClaimTypes.HomeLocationId, user.HomeLocationId!.Value.ToString()));
         Assert.True(result.HasClaim(UnifiedClaimTypes.HomeLocationTimezone, "America/Vancouver"));
         Assert.Contains(result.Claims, c => c.Type == ClaimTypes.Role && c.Value == Roles.Scheduler);
-        Assert.Contains(
-            result.Claims,
-            c => c.Type == UnifiedClaimTypes.Permission && c.Value == Permissions.ShiftsEdit.ToString()
+        Assert.Contains(result.Claims, c =>
+            c.Type == UnifiedClaimTypes.Permission && c.Value == Permissions.ShiftsEdit.ToString()
         );
         Assert.Single(result.Claims, c => c.Type == UnifiedClaimTypes.IdirId && c.Value == idirId.ToString());
-        Assert.Contains(
-            result.Identities,
-            identity => identity.AuthenticationType == UnifiedClaimsTransformer.ApplicationAuthenticationType
+        Assert.Contains(result.Identities, identity =>
+            identity.AuthenticationType == UnifiedClaimsTransformer.ApplicationAuthenticationType
         );
     }
 
@@ -223,8 +221,7 @@ public class UnifiedClaimsTransformerTests : IAsyncLifetime
         Guid? keyCloakId = null
     )
     {
-        var location =
-            await _dbContext.Locations.FindAsync([1], TestContext.Current.CancellationToken)
+        var location = await _dbContext.Locations.FindAsync([1], TestContext.Current.CancellationToken)
             ?? new Location
             {
                 Id = 1,
@@ -233,11 +230,10 @@ public class UnifiedClaimsTransformerTests : IAsyncLifetime
                 Timezone = "America/Vancouver",
                 CreatedOn = DateTimeOffset.UtcNow,
             };
-        var permission =
-            await _dbContext.Permissions.FindAsync(
-                [Permissions.ShiftsEdit.ToString()],
-                TestContext.Current.CancellationToken
-            )
+        var permission = await _dbContext.Permissions.FindAsync(
+            [Permissions.ShiftsEdit.ToString()],
+            TestContext.Current.CancellationToken
+        )
             ?? new Permission
             {
                 Id = Permissions.ShiftsEdit.ToString(),
@@ -245,8 +241,7 @@ public class UnifiedClaimsTransformerTests : IAsyncLifetime
                 Description = "Edit shifts",
                 CreatedOn = DateTimeOffset.UtcNow,
             };
-        var role =
-            await _dbContext.Roles.FindAsync([1], TestContext.Current.CancellationToken)
+        var role = await _dbContext.Roles.FindAsync([1], TestContext.Current.CancellationToken)
             ?? new Role
             {
                 Id = 1,

@@ -50,9 +50,8 @@ public sealed class ChesOptionsValidatorTests
         var result = _validator.Validate(null, options);
 
         Assert.True(result.Failed);
-        Assert.Contains(
-            result.Failures,
-            failure => failure.Contains(expectedFailure, StringComparison.OrdinalIgnoreCase)
+        Assert.Contains(result.Failures, failure =>
+            failure.Contains(expectedFailure, StringComparison.OrdinalIgnoreCase)
         );
     }
 

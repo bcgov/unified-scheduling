@@ -11,6 +11,7 @@ using Unified.Db;
 using Unified.Db.Extensions;
 using Unified.Db.Models.Calendar;
 using Unified.Db.Models.Scheduling;
+using Unified.Infrastructure.ErrorHandling;
 using Unified.Scheduling.Factories;
 using Unified.Scheduling.Guards;
 using Unified.Scheduling.Mappings;
@@ -195,7 +196,8 @@ public sealed class ShiftEntryService(
         int id,
         ShiftEntryUpdateRequest request,
         CancellationToken cancellationToken = default,
-        Guid? conflictOverrideActorId = null
+        Guid? conflictOverrideActorId = null,
+        bool canAssign = false
     )
     {
         return await SchedulingUpdateConcurrency.ExecuteAsync<ShiftEntryResponse?>(async () =>
@@ -209,17 +211,30 @@ public sealed class ShiftEntryService(
             if (entity is null)
                 return null;
 
+            var isPublished = entity.Event?.StatusTypeCode == CalendarEventStatusTypeCodes.Active;
+            if (isPublished)
+            {
+                if (request.AssignmentEntryLinks is not null && !canAssign)
+                    throw new ForbiddenException();
+
+                if (request.ShiftSeriesId.HasValue && request.ShiftSeriesId != entity.ShiftSeriesId)
+                    throw new InvalidOperationException("A published shift cannot be moved to another series.");
+            }
+            var effectiveRequest = isPublished ? request with { ShiftSeriesId = entity.ShiftSeriesId } : request;
+
             db.RequireVersion(entity, request.ConcurrencyToken);
 
-            var shiftSeries = request.ShiftSeriesId.HasValue
-                ? await GetValidatedShiftSeriesAsync(request.ShiftSeriesId.Value, cancellationToken)
-                : null;
+            var shiftSeries =
+                !isPublished && request.ShiftSeriesId.HasValue
+                    ? await GetValidatedShiftSeriesAsync(request.ShiftSeriesId.Value, cancellationToken)
+                    : null;
 
             var updated = await calendarEventEntryService.UpdateEventAsync(
-                request,
+                effectiveRequest,
                 entity,
                 SchedulingConstants.SourceModule,
                 SchedulingConstants.ShiftEventTypeCode,
+                allowActive: true,
                 validators:
                 [
                     (input, _) =>
@@ -252,10 +267,10 @@ public sealed class ShiftEntryService(
                             token
                         ),
                 ],
-                additionalGuards: input =>
+                additionalGuards: _ =>
                 {
-                    entity.Event!.EventSeriesId = shiftSeries?.EventSeriesId;
-                    entity.ShiftSeriesId = input.ShiftSeriesId;
+                    if (!isPublished)
+                        entity.Event!.EventSeriesId = shiftSeries?.EventSeriesId;
                 },
                 cancellationToken: cancellationToken
             );
@@ -264,14 +279,45 @@ public sealed class ShiftEntryService(
             entity = updated;
 
             await db.SaveChangesAsync(cancellationToken);
+            if (isPublished)
+                await shiftConflictService.EnsureShiftsDoNotConflictAsync([entity], [entity.Id], cancellationToken);
+
             if (request.AssignmentEntryLinks is not null)
+            {
                 await shiftAssignmentService.ReplaceShiftEntryLinksAsync(
                     entity.Id,
                     request.AssignmentEntryLinks,
-                    cancellationToken
+                    cancellationToken,
+                    preserveInactiveLinks: isPublished
                 );
+                if (isPublished)
+                {
+                    try
+                    {
+                        await AssignmentUniquenessValidator.EnsureAssignmentsAreUniqueAsync(
+                            db,
+                            timeZoneService,
+                            request.AssignmentEntryLinks.Select(link => link.AssignmentEntryId).ToList(),
+                            cancellationToken
+                        );
+                    }
+                    catch (InformationValidationException)
+                    {
+                        throw new InformationValidationException(
+                            "An assignment of this type already exists for a selected employee on the assignment date."
+                        );
+                    }
+                }
+            }
 
-            await InvalidateOverridesAsync([entity.EventId], conflictOverrideActorId, cancellationToken);
+            IReadOnlyCollection<int> linkedAssignmentEventIds = isPublished
+                ? await LoadLinkedAssignmentEventIdsAsync([entity.Id], cancellationToken)
+                : [];
+            await InvalidateOverridesAsync(
+                [entity.EventId, .. linkedAssignmentEventIds],
+                conflictOverrideActorId,
+                cancellationToken
+            );
             var conflictCandidates = await SchedulingConflictParticipantProvider.GetParticipantsForShiftEntriesAsync(
                 db,
                 loanOutAvailabilityService,
@@ -322,11 +368,11 @@ public sealed class ShiftEntryService(
             ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
             : null;
         var entries = await LoadPublicationEntriesAsync(shiftEntryIds, cancellationToken);
-        var blockers = await GetEntryPublicationBlockersAsync(entries, cancellationToken);
-        if (blockers.Count > 0)
-            throw new ConflictValidationException(
-                new Dictionary<string, string[]> { ["UserIds"] = blockers.Select(blocker => blocker.Message).ToArray() }
-            );
+        await shiftConflictService.EnsureShiftsDoNotConflictAsync(
+            entries,
+            entries.Select(entry => entry.Id).ToList(),
+            cancellationToken
+        );
 
         foreach (var entry in entries)
             calendarLifecycleService.Publish(entry.Event!);
@@ -354,7 +400,11 @@ public sealed class ShiftEntryService(
     )
     {
         var entries = await LoadPublicationEntriesAsync(shiftEntryIds, cancellationToken);
-        return await GetEntryPublicationBlockersAsync(entries, cancellationToken);
+        return await shiftConflictService.CollectConflictsAsync(
+            entries,
+            entries.Select(entry => entry.Id).ToList(),
+            cancellationToken
+        );
     }
 
     public async Task<ShiftEntryResponse?> ExpireShiftEntryAsync(
@@ -455,37 +505,16 @@ public sealed class ShiftEntryService(
     private async Task<List<ShiftEntry>> LoadPublicationEntriesAsync(
         IReadOnlyCollection<int> ids,
         CancellationToken cancellationToken
-    ) =>
-        await db
+    )
+    {
+        var entries = await db
             .ShiftEntries.Include(entry => entry.Event)
             .Include(entry => entry.Users)
             .Where(entry => ids.Contains(entry.Id))
             .ToListAsync(cancellationToken);
-
-    private async Task<IReadOnlyCollection<ShiftPublicationBlocker>> GetEntryPublicationBlockersAsync(
-        IReadOnlyCollection<ShiftEntry> entries,
-        CancellationToken cancellationToken
-    )
-    {
         foreach (var entry in entries)
             ShiftGuards.EnsureShiftEventType(entry.Event!);
-        try
-        {
-            await shiftConflictService.EnsureShiftsDoNotConflictAsync(
-                entries,
-                entries.Select(entry => entry.Id).ToList(),
-                cancellationToken
-            );
-            return [];
-        }
-        catch (ConflictValidationException exception)
-        {
-            return exception
-                .Errors.Values.SelectMany(messages => messages)
-                .Distinct()
-                .Select(message => new ShiftPublicationBlocker(message))
-                .ToList();
-        }
+        return entries;
     }
 
     private async Task<IReadOnlyCollection<int>> PublishLinkedDraftAssignmentsAsync(

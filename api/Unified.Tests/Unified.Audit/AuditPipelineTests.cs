@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using Unified.Audit;
 using Unified.Audit.Options;
+using Unified.DataMigration.Services;
 using Unified.Db;
 using Unified.Db.Models;
 using Unified.Db.Models.Training;
@@ -14,13 +15,18 @@ using Unified.Tests.TestHelpers;
 
 namespace Unified.Tests.Unified.Audit;
 
+[CollectionDefinition(nameof(AuditPipelineCollection), DisableParallelization = true)]
+public sealed class AuditPipelineCollection;
+
 /// <summary>
 /// Exercises the real Audit.NET pipeline end-to-end against a relational (SQLite) <see cref="UnifiedDbContext"/> -
 /// the in-memory provider used by other Audit tests doesn't support transactions, so it can't verify the
 /// rollback guarantees covered here. <c>Audit.Core.Configuration</c> is a process-wide static (disabled by
-/// default for the whole assembly by <see cref="ModuleInitialization"/>); each test re-enables and
-/// re-disables it around its own body via <see cref="InitializeAsync"/>/<see cref="DisposeAsync"/>.
+/// default for the whole assembly by <see cref="ModuleInitialization"/>). Each test re-enables and
+/// re-disables it via <see cref="InitializeAsync"/> and <see cref="DisposeAsync"/>. The collection runs
+/// in isolation so other tests cannot observe those temporary settings.
 /// </summary>
+[Collection(nameof(AuditPipelineCollection))]
 public sealed class AuditPipelineTests : IAsyncLifetime
 {
     private readonly Guid _actorId = Guid.NewGuid();
@@ -58,6 +64,45 @@ public sealed class AuditPipelineTests : IAsyncLifetime
         global::Audit.Core.Configuration.AuditDisabled = true;
         global::Audit.Core.Configuration.IncludeActivityTrace = false;
         return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task MigrationAuditScope_Should_IsolateBypass_And_ResumeAuditOnDisposal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (migrationConnection, migration) = await CreateSqliteDbContextAsync();
+        await using var _ = migrationConnection;
+        await using var __ = migration;
+        var (appConnection, app) = await CreateSqliteDbContextAsync();
+        await using var ___ = appConnection;
+        await using var ____ = app;
+
+        var migrated = new Region { Name = "Migrated" };
+        var ordinary = new Region { Name = "App" };
+        using (new SsMigrationAuditScope(migration, requireClean: true))
+        {
+            migration.Regions.Add(migrated);
+            await migration.SaveChangesAsync(ct);
+            Assert.Empty(await migration.AuditRecords.ToListAsync(ct));
+            Assert.Equal("Migrated", (await migration.Regions.AsNoTracking().SingleAsync(ct)).Name);
+
+            app.Regions.Add(ordinary);
+            await app.SaveChangesAsync(ct);
+            var appAudit = Assert.Single(await app.AuditRecords.ToListAsync(ct));
+            Assert.Equal("Added", appAudit.Action);
+            Assert.Equal(ordinary.Id.ToString(), appAudit.EntityPK);
+            Assert.Equal(_actorId, appAudit.ActorUserId);
+            Assert.Contains("App", appAudit.NewValues);
+        }
+
+        migrated.Name = "Normal edit";
+        await migration.SaveChangesAsync(ct);
+        var resumedAudit = Assert.Single(await migration.AuditRecords.ToListAsync(ct));
+        Assert.Equal("Modified", resumedAudit.Action);
+        Assert.Equal(migrated.Id.ToString(), resumedAudit.EntityPK);
+        Assert.Equal(_actorId, resumedAudit.ActorUserId);
+        Assert.Contains("Migrated", resumedAudit.OldValues);
+        Assert.Contains("Normal edit", resumedAudit.NewValues);
     }
 
     [Fact]

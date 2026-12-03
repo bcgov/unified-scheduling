@@ -22,13 +22,10 @@ public static class OpenApiExtensions
 
         app.MapOpenApi("/openapi/{documentName}.json");
 
-        app.MapScalarApiReference(
-            "/openapi",
-            options =>
-            {
-                options.WithTitle("Unified.API").DisableAgent().HideClientButton().ShowOperationId();
-            }
-        );
+        app.MapScalarApiReference("/openapi", options =>
+        {
+            options.WithTitle("Unified.API").DisableAgent().HideClientButton().ShowOperationId();
+        });
 
         app.MapGet("/", () => Results.Redirect("/openapi")).ExcludeFromDescription();
         app.MapGet("/swagger", () => Results.Redirect("/openapi")).ExcludeFromDescription();

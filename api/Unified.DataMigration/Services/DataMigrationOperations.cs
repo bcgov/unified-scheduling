@@ -79,8 +79,7 @@ public sealed class DataMigrationOperations(
 
     public async Task<MigrationRunDto> RunAsync(string source, string? job, Guid id, CancellationToken ct)
     {
-        var run =
-            await Runs(source, job).SingleOrDefaultAsync(x => x.Id == id, ct)
+        var run = await Runs(source, job).SingleOrDefaultAsync(x => x.Id == id, ct)
             ?? throw new MigrationOperationException(404, "RunNotFoundInScope");
         return await WithVerdictAsync(run, ct);
     }
@@ -212,9 +211,13 @@ public sealed class DataMigrationOperations(
             throw new MigrationOperationException(409, "JobDisabledOrConfigurationInvalid");
         }
         var settings = options.Value.Sources.SS;
-        var run =
-            await controls.TryStartJobAsync(job, dryRun, settings.CutoverDate!.Value, ct, settings.HistoryStartDate)
-            ?? throw new MigrationOperationException(409, "JobBusyPausedOrLineageNotReady");
+        var run = await controls.TryStartJobAsync(
+            job,
+            dryRun,
+            settings.CutoverDate!.Value,
+            ct,
+            settings.HistoryStartDate
+        ) ?? throw new MigrationOperationException(409, "JobBusyPausedOrLineageNotReady");
         try
         {
             await AuditAsync(
@@ -231,15 +234,19 @@ public sealed class DataMigrationOperations(
         }
         catch
         {
-            db.ChangeTracker.Clear();
-            var failed = await db.DataMigrationRuns.SingleAsync(x => x.Id == run.Id, CancellationToken.None);
-            MigrationTechnicalFailure.Record(
-                db,
-                failed,
-                "DispatchFailed",
-                "Job dispatch failed before business execution."
-            );
-            await db.SaveChangesAsync(CancellationToken.None);
+            try
+            {
+                await SsMigrationRunAudit.FailAsync(
+                    db,
+                    run.Id,
+                    "DispatchFailed",
+                    "Job dispatch failed before business execution."
+                );
+            }
+            catch
+            {
+                throw new SsMigrationTerminalizationException();
+            }
             throw new MigrationOperationException(503, "JobDispatchFailed");
         }
         return new(run.Id, source, job, dryRun);

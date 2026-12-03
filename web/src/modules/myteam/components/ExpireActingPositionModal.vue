@@ -92,8 +92,7 @@ const handleExpire = async () => {
 
     <p>
       Are you sure you want to expire the acting position
-      <strong>{{ position.positionTypeDescription }}</strong
-      >?
+      <strong>{{ position.positionTypeDescription }}</strong>?
     </p>
 
     <UaSelect

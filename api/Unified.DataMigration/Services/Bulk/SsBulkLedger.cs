@@ -271,7 +271,11 @@ internal sealed class SsBulkLedger
         persisted.InsertedCount = inserted.Count;
         persisted.UpdatedCount = updated.Count;
         persisted.UnchangedCount = order.Count(x =>
-            x.Reason is "ExistingCrosswalk" or "ExistingGroupCrosswalk" or "UnchangedMappedSource"
+            x.Reason
+                is "ExistingCrosswalk"
+                    or "ExistingGroupCrosswalk"
+                    or "UnchangedMappedSource"
+                    or SsWriteSession.TargetAlreadyMatchesMappedSourceReason
         );
         persisted.SkippedCount = primary.Count(x => x.Outcome == "Excluded");
         persisted.RejectedCount = order.Count(x => x.Outcome == "Rejected");
@@ -285,6 +289,8 @@ internal sealed class SsBulkLedger
             persisted.CompletedOn = DateTimeOffset.UtcNow;
         }
         await db.SaveChangesAsync(ct);
+        if (final)
+            await SsMigrationRunAudit.WriteAsync(db, run.Id, ct);
         db.ChangeTracker.Clear();
         pendingPositions = newPositions;
     }

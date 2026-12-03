@@ -23,7 +23,9 @@ export const GetApiTrainingsUsersUserIdResponseItem = zod.object({
   expiryDate: zod.iso.datetime({ offset: true }).nullish(),
   noticeState: zod.string(),
   notes: zod.string().nullish(),
+  createdById: zod.uuid().nullish(),
   createdOn: zod.iso.datetime({ offset: true }).optional(),
+  updatedById: zod.uuid().nullish(),
   updatedOn: zod.iso.datetime({ offset: true }).nullish(),
 });
 export const GetApiTrainingsUsersUserIdResponse = zod.array(GetApiTrainingsUsersUserIdResponseItem);
@@ -46,7 +48,9 @@ export const GetApiTrainingsTrainingIdUsersUserIdResponse = zod.object({
   expiryDate: zod.iso.datetime({ offset: true }).nullish(),
   noticeState: zod.string(),
   notes: zod.string().nullish(),
+  createdById: zod.uuid().nullish(),
   createdOn: zod.iso.datetime({ offset: true }).optional(),
+  updatedById: zod.uuid().nullish(),
   updatedOn: zod.iso.datetime({ offset: true }).nullish(),
 });
 
@@ -66,10 +70,7 @@ export const PostApiTrainingUserTrainingsBody = zod.strictObject({
   trainingId: zod.int(),
   awardedOn: zod.iso.datetime({ offset: true }),
   endingOn: zod.iso.datetime({ offset: true }),
-  allDay: zod
-    .boolean()
-    .nullish()
-    .describe('When omitted, creates are all-day and updates preserve the existing classification.'),
+  allDay: zod.boolean().nullish(),
   expiryDate: zod.iso.datetime({ offset: true }).nullish(),
   notes: zod.string().nullish(),
 });
@@ -87,7 +88,9 @@ export const PostApiTrainingUserTrainingsResponse = zod.object({
   expiryDate: zod.iso.datetime({ offset: true }).nullish(),
   noticeState: zod.string(),
   notes: zod.string().nullish(),
+  createdById: zod.uuid().nullish(),
   createdOn: zod.iso.datetime({ offset: true }).optional(),
+  updatedById: zod.uuid().nullish(),
   updatedOn: zod.iso.datetime({ offset: true }).nullish(),
 });
 
@@ -100,10 +103,7 @@ export const PutApiTrainingUserTrainingsIdBody = zod.strictObject({
   trainingId: zod.int(),
   awardedOn: zod.iso.datetime({ offset: true }),
   endingOn: zod.iso.datetime({ offset: true }),
-  allDay: zod
-    .boolean()
-    .nullish()
-    .describe('When omitted, creates are all-day and updates preserve the existing classification.'),
+  allDay: zod.boolean().nullish(),
   expiryDate: zod.iso.datetime({ offset: true }).nullish(),
   notes: zod.string().nullish(),
 });
@@ -121,7 +121,9 @@ export const PutApiTrainingUserTrainingsIdResponse = zod.object({
   expiryDate: zod.iso.datetime({ offset: true }).nullish(),
   noticeState: zod.string(),
   notes: zod.string().nullish(),
+  createdById: zod.uuid().nullish(),
   createdOn: zod.iso.datetime({ offset: true }).optional(),
+  updatedById: zod.uuid().nullish(),
   updatedOn: zod.iso.datetime({ offset: true }).nullish(),
 });
 

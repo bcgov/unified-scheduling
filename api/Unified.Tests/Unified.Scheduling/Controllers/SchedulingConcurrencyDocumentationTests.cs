@@ -59,9 +59,8 @@ public sealed class SchedulingConcurrencyDocumentationTests
                 parts.ApplicationParts.Add(new AssemblyPart(typeof(ShiftController).Assembly));
             });
         builder.Services.AddAuthorization();
-        builder.Services.AddOpenApi(
-            "v1",
-            options => options.AddOperationTransformer<SchedulingConcurrencyOperationTransformer>()
+        builder.Services.AddOpenApi("v1", options =>
+            options.AddOperationTransformer<SchedulingConcurrencyOperationTransformer>()
         );
         await using var app = builder.Build();
         app.UseAuthorization();

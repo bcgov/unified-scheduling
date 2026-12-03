@@ -10,8 +10,11 @@ namespace Unified.DataMigration.Services;
 /// Old and proposed memberships form the atomic boundary. Every physical root
 /// must have an original ownership/hash receipt; unknown dependents fail closed.
 /// </summary>
-internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
+internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db, ISsSchedulingStore store)
 {
+    internal SsSchedulingGraphReplay(UnifiedDbContext db)
+        : this(db, new SsSchedulingEfStore(db)) { }
+
     private static readonly string[] RootTypes =
     [
         "Assignment",
@@ -22,12 +25,12 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
         "AssignmentSeries",
     ];
 
-    private sealed record Node(string Type, SsRow Row)
+    internal sealed record Node(string Type, SsRow Row)
     {
         public string Key => $"{Type}:{Row.Id}";
     }
 
-    private sealed record Component(List<Node> Nodes, string Hash);
+    internal sealed record Component(List<Node> Nodes, string Hash);
 
     private static SsRow Synthetic(string id) =>
         new(
@@ -242,24 +245,30 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
         );
     }
 
-    internal async Task<Dictionary<string, List<SsRow>>> ReplayAsync(
+    /// <summary>Captured component families whose graph must be replaced, decided before any write.</summary>
+    internal sealed class ReplacementPlan
+    {
+        internal required List<Component> Proposed { get; init; }
+        internal required List<(
+            List<int> Family,
+            HashSet<string> Keys,
+            List<DataMigrationRecord> OldMembers
+        )> Families { get; init; }
+    }
+
+    internal async Task<ReplacementPlan> PrepareAsync(
         Dictionary<string, List<SsRow>> rows,
-        SsWriteSession s,
         DateTimeOffset boundary,
-        Func<Dictionary<string, List<SsRow>>, Task> write,
-        CancellationToken ct,
-        List<SsSchedulingProposal> proposals
+        CancellationToken ct
     )
     {
-        var members = await db
-            .DataMigrationRecords.Where(x => x.Source == "SS" && x.EntityType == "SchedulingMember")
-            .ToListAsync(ct);
+        var members = await store.SchedulingMembersAsync(ct);
         var proposed = Plan(rows, boundary, members.Select(x => x.LegacyId).ToHashSet());
         var old = members.GroupBy(x => (x.TargetType, x.TargetKey)).ToList();
         var componentKeys = proposed.Select(x => (IReadOnlyList<string>)x.Nodes.Select(n => n.Key).ToList()).ToList();
         var oldGroups = old.Select(g => (IReadOnlyList<DataMigrationRecord>)g.ToList()).ToList();
         var expansion = new FamilyExpansion<DataMigrationRecord>(componentKeys, oldGroups, x => x.LegacyId);
-        var excluded = new HashSet<string>();
+        var families = new List<(List<int>, HashSet<string>, List<DataMigrationRecord>)>();
         var seen = new HashSet<int>();
         for (var index = 0; index < proposed.Count; index++)
         {
@@ -275,6 +284,26 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
                 && oldMembers.All(x => x.PayloadHash == proposed[index].Hash)
             )
                 continue;
+            families.Add((family, keys, oldMembers));
+        }
+        return new ReplacementPlan { Proposed = proposed, Families = families };
+    }
+
+    internal async Task<Dictionary<string, List<SsRow>>> ReplayAsync(
+        Dictionary<string, List<SsRow>> rows,
+        ISsSchedulingSession s,
+        DateTimeOffset boundary,
+        Func<Dictionary<string, List<SsRow>>, Task> write,
+        CancellationToken ct,
+        List<SsSchedulingProposal> proposals,
+        ReplacementPlan? prepared = null
+    )
+    {
+        prepared ??= await PrepareAsync(rows, boundary, ct);
+        var proposed = prepared.Proposed;
+        var excluded = new HashSet<string>();
+        foreach (var (family, keys, oldMembers) in prepared.Families)
+        {
             var nodes = family.SelectMany(i => proposed[i].Nodes).ToList();
             excluded.UnionWith(keys);
             var first = nodes.First();
@@ -285,9 +314,13 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
                 {
                     if (oldMembers.Any(m => !nodes.Any(n => n.Key == m.LegacyId)))
                         throw new SsReject("GraphMissingFullSourceMembership");
+                    // Bulk does not reproduce graph replacement (deletes + rebinding): it refuses the run
+                    // here, before the journal check, so a Bulk run never reports a rejection PerRow
+                    // (which captures an inverse journal) would not.
+                    s.BeforeGraphReplacement();
                     if (s.Run.RollbackJournalKeyId is null)
                         throw new SsReject("GraphReplacementRequiresInverseJournal");
-                    var records = await SelectRecordsAsync(nodes, ct);
+                    var records = await SelectRecordsAsync(nodes, s, ct);
                     await s.GuardGraphAsync(records, ct);
                     var keep = await RetainedTargetsAsync(records, nodes, proposals, ct);
                     await DetachChangedSeriesAsync(records, keep, s, ct);
@@ -387,24 +420,20 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
 
     internal async Task CaptureAsync(
         Dictionary<string, List<SsRow>> rows,
-        SsWriteSession s,
+        ISsSchedulingSession s,
         DateTimeOffset boundary,
-        CancellationToken ct
+        CancellationToken ct,
+        SsPhaseLog? log = null
     )
     {
-        var retained = await db
-            .DataMigrationRecords.Where(x => x.Source == "SS" && x.EntityType == "SchedulingMember")
-            .Select(x => x.LegacyId)
-            .ToListAsync(ct);
-        var rootIndex = new SsSchedulingRecordIndex(
-            await db
-                .DataMigrationRecords.TagWith("SS migration initial capture root index")
-                .AsNoTracking()
-                .Where(x => x.Source == "SS" && RootTypes.Contains(x.EntityType))
-                .ToListAsync(ct)
-        );
+        var retained = await store.RetainedMemberIdsAsync(ct);
+        var rootIndex = new SsSchedulingRecordIndex(await store.RootRecordsAsync(RootTypes, ct));
+        long seen = 0;
+        long captured = 0;
         foreach (var component in Plan(rows, boundary, retained.ToHashSet()))
         {
+            if (++seen % 1000 == 0)
+                log?.Progress(seen);
             // Each key has at most one outcome, so look the component's own keys up directly.
             if (
                 component.Nodes.Any(n =>
@@ -413,12 +442,7 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
                 )
             )
                 continue;
-            if (
-                await db.DataMigrationRecords.AnyAsync(
-                    x => x.Source == "SS" && x.EntityType == "SchedulingMember" && x.LegacyId == component.Nodes[0].Key,
-                    ct
-                )
-            )
+            if (await store.RecordExistsAsync("SchedulingMember", component.Nodes[0].Key, ct))
                 continue;
             // A missing/drifted initial proof is a primary failure, not an
             // ignorable synthetic metric. Persist all member failures before
@@ -430,31 +454,38 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
                 ct,
                 component.Nodes.Select(x => (x.Type, x.Row.Id)).ToList()
             );
+            captured++;
         }
+        log?.Done(captured);
     }
 
-    private async Task<List<DataMigrationRecord>> SelectRecordsAsync(List<Node> nodes, CancellationToken ct)
+    private async Task<List<DataMigrationRecord>> SelectRecordsAsync(
+        List<Node> nodes,
+        ISsSchedulingSession s,
+        CancellationToken ct
+    )
     {
         var assignments = nodes.Where(x => x.Type == "Assignment").Select(x => x.Row.Id).ToHashSet();
         var duties = nodes.Where(x => x.Type == "Duty").Select(x => x.Row.Id).ToHashSet();
         var keys = nodes.Select(x => x.Key).ToHashSet();
-        return (
-            await db
-                .DataMigrationRecords.Where(x => x.Source == "SS" && RootTypes.Contains(x.EntityType))
-                .ToListAsync(ct)
-        )
-            .Where(x =>
-                keys.Contains($"{x.EntityType}:{x.LegacyId}")
-                || x.EntityType == "AssignmentSeries" && assignments.Any(id => x.LegacyId == $"g10:assignment:{id}")
-                || x.EntityType == "DutyEntry"
-                    && duties.Any(id => x.LegacyId.StartsWith($"duty:{id}:segment:", StringComparison.Ordinal))
-            )
-            .ToList();
+        bool Selected(DataMigrationRecord x) =>
+            keys.Contains($"{x.EntityType}:{x.LegacyId}")
+            || x.EntityType == "AssignmentSeries" && assignments.Any(id => x.LegacyId == $"g10:assignment:{id}")
+            || x.EntityType == "DutyEntry"
+                && duties.Any(id => x.LegacyId.StartsWith($"duty:{id}:segment:", StringComparison.Ordinal));
+        var roots = db.DataMigrationRecords.Where(x => x.Source == "SS" && RootTypes.Contains(x.EntityType));
+        if (!s.PrefetchReplayRecords)
+            return (await roots.ToListAsync(ct)).Where(Selected).ToList();
+        // Same records in the same order, but only the selected ones are tracked, so the replay prefetch keeps
+        // trusting pages for every record outside this graph.
+        var ids = (await roots.AsNoTracking().ToListAsync(ct)).Where(Selected).Select(x => x.Id).ToList();
+        var tracked = await db.DataMigrationRecords.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        return ids.Select(id => tracked[id]).ToList();
     }
 
     private async Task CaptureOneAsync(
         Component component,
-        SsWriteSession s,
+        ISsSchedulingSession s,
         CancellationToken ct,
         SsSchedulingRecordIndex? rootIndex = null
     )
@@ -463,12 +494,8 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
         // Do not cache ownership/hash receipts: re-read exact IDs in this component
         // transaction before the existing live target/version/dependent guards.
         var records = ids is null
-            ? await SelectRecordsAsync(component.Nodes, ct)
-            : await db
-                .DataMigrationRecords.TagWith("SS migration capture selected roots")
-                .Where(x => x.Source == "SS" && ids.Contains(x.Id))
-                .OrderBy(x => x.Id)
-                .ToListAsync(ct);
+            ? await SelectRecordsAsync(component.Nodes, s, ct)
+            : await store.RecordsByIdAsync(ids, ct);
         if (ids is not null && records.Count != ids.Length)
             throw new SsReject("GraphMissingFullSourceMembership");
         if (records.Count == 0)
@@ -478,7 +505,7 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
         var root = records.First(x => x.CreatedByRunId is not null);
         // Guards hold database row locks, not EF tracking leases. All these
         // records are read-only here; detaching does not release a lock/savepoint.
-        db.ChangeTracker.Clear();
+        store.Detach();
         await s.LinkAsync(
             "SchedulingComponent",
             Synthetic(component.Nodes[0].Key),
@@ -504,8 +531,7 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
             {
                 // LinkAsync leaves its final mutation pending. Flush it BEFORE
                 // detaching; the entire component still shares the outer savepoint.
-                await db.SaveChangesAsync(ct);
-                db.ChangeTracker.Clear();
+                await store.FlushAndDetachAsync(ct);
             }
         }
     }
@@ -518,27 +544,7 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
         var shifts = Ids("ShiftEntry");
         var entries = Ids("AssignmentEntry");
         var series = Ids("AssignmentSeries");
-        if (
-            await db.AssignmentEntries.AnyAsync(
-                x =>
-                    (
-                        definitions.Contains(x.AssignmentDefinitionId)
-                        || x.AssignmentSeriesId != null && series.Contains(x.AssignmentSeriesId.Value)
-                    ) && !entries.Contains(x.Id),
-                ct
-            )
-            || await db.AssignmentSeries.AnyAsync(
-                x => definitions.Contains(x.AssignmentDefinitionId) && !series.Contains(x.Id),
-                ct
-            )
-            || await db.ShiftAssignmentEntries.AnyAsync(
-                x =>
-                    (shifts.Contains(x.ShiftEntryId) && !entries.Contains(x.AssignmentEntryId))
-                    || (entries.Contains(x.AssignmentEntryId) && !shifts.Contains(x.ShiftEntryId)),
-                ct
-            )
-            || await db.ShiftAssignmentSeriesLinks.AnyAsync(x => series.Contains(x.AssignmentSeriesId), ct)
-        )
+        if (await store.HasUnownedDependentsAsync(definitions, shifts, entries, series, ct))
             throw new SsReject("UnownedGraphDependent");
     }
 
@@ -614,7 +620,7 @@ internal sealed class SsSchedulingGraphReplay(UnifiedDbContext db)
     private async Task DetachChangedSeriesAsync(
         List<DataMigrationRecord> records,
         HashSet<(string Type, string Key)> keep,
-        SsWriteSession s,
+        ISsSchedulingSession s,
         CancellationToken ct
     )
     {

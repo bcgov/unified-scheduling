@@ -24,18 +24,21 @@ public sealed class SsMigrationExecutor(
     SsSchedulingWriter scheduling,
     IEnumerable<ISsMigrationBusinessValidator>? businessValidators = null,
     SsRollbackJournal? rollbackJournal = null,
-    SsTrainingBulkWriter? trainingBulk = null
+    SsTrainingBulkWriter? trainingBulk = null,
+    SsSchedulingBulkWriter? schedulingBulk = null
 )
 {
-    public Task ExecuteAsync(string job, CancellationToken ct)
+    public async Task ExecuteAsync(string job, CancellationToken ct)
     {
+        using var auditScope = new SsMigrationAuditScope(db, requireClean: true);
         ConfigureMigrationCommandTimeout();
-        return ExecuteCoreAsync(job, null, ct);
+        await ExecuteCoreAsync(job, null, ct);
     }
 
     [Hangfire.AutomaticRetry(Attempts = 0)]
     public async Task ExecuteAcquiredAsync(Guid runId, CancellationToken ct)
     {
+        using var auditScope = new SsMigrationAuditScope(db, requireClean: true);
         ConfigureMigrationCommandTimeout();
         await db.Database.OpenConnectionAsync(ct);
         var locked = false;
@@ -96,19 +99,24 @@ public sealed class SsMigrationExecutor(
         {
             await ExecuteCoreAsync(run.Job, run, ct);
         }
+        catch (SsMigrationTerminalizationException)
+        {
+            throw;
+        }
         catch
         {
-            db.ChangeTracker.Clear();
-            var current = await db.DataMigrationRuns.SingleAsync(x => x.Id == runId, CancellationToken.None);
-            if (current.Status == "Running")
+            try
             {
-                MigrationTechnicalFailure.Record(
+                await SsMigrationRunAudit.FailAsync(
                     db,
-                    current,
+                    runId,
                     "QueuedExecutionRefused",
                     "Queued execution refused; inspect migration configuration and controls."
                 );
-                await db.SaveChangesAsync(CancellationToken.None);
+            }
+            catch
+            {
+                throw new SsMigrationTerminalizationException();
             }
             throw new InvalidOperationException("SS queued execution failed; inspect migration-only evidence.");
         }
@@ -127,6 +135,9 @@ public sealed class SsMigrationExecutor(
             CronSchedule = configured.CronSchedule,
             PersistenceMode = configured.PersistenceMode,
             BulkChunkSize = configured.BulkChunkSize,
+            PlanReplacementFamiliesOnly = configured.PlanReplacementFamiliesOnly,
+            PrefetchReplayRecords = configured.PrefetchReplayRecords,
+            IncludeExcused = configured.IncludeExcused,
         };
         if (!flags.Value.Enabled || !source.Enabled || !settings.Enabled)
             throw new InvalidOperationException("SS migration job is disabled.");
@@ -236,10 +247,14 @@ public sealed class SsMigrationExecutor(
             // Connection/provider errors before acquisition must not leak credentials either.
             throw new InvalidOperationException("SS migration failed. Verify migration state storage.");
         }
-        var run =
-            acquired
+        var run = acquired
             ?? throw new InvalidOperationException("SS job is paused, already running, or its lineage is not ready.");
         var session = new SsWriteSession(db, run);
+        if (job == "Scheduling" && settings.PersistenceMode == MigrationPersistenceMode.PerRow)
+        {
+            session.PlanReplacementFamiliesOnly = settings.PlanReplacementFamiliesOnly;
+            session.PrefetchReplayRecords = settings.PrefetchReplayRecords;
+        }
         try
         {
             if (settings.DryRun)
@@ -252,7 +267,22 @@ public sealed class SsMigrationExecutor(
                     training,
                     scheduling,
                     businessValidators ?? []
-                ).ExecuteAsync(run, session, source, settings.BatchSize, token => FenceAsync(run, token), ct);
+                ).ExecuteAsync(
+                    run,
+                    session,
+                    source,
+                    settings.BatchSize,
+                    token => FenceAsync(run, token),
+                    (snapshot, token) =>
+                        SsMigrationRunAudit.RememberSourceAsync(
+                            db,
+                            run.Id,
+                            snapshot,
+                            fenceToken => FenceAsync(run, fenceToken, captureJournal: false),
+                            token
+                        ),
+                    ct
+                );
                 session = result.Session;
                 await using var simulationReceiptTx = await db.Database.BeginTransactionAsync(ct);
                 await FenceAsync(run, ct);
@@ -263,6 +293,7 @@ public sealed class SsMigrationExecutor(
                     db.DataMigrationSimulations.Add(result.Manifest);
                     await db.SaveChangesAsync(ct);
                 }
+                await SsMigrationRunAudit.WriteAsync(db, run.Id, ct);
                 await simulationReceiptTx.CommitAsync(ct);
                 return;
             }
@@ -275,6 +306,13 @@ public sealed class SsMigrationExecutor(
                         .Distinct()
                         .ToArray(),
                     settings.BatchSize,
+                    ct
+                );
+                await SsMigrationRunAudit.RememberSourceAsync(
+                    db,
+                    run.Id,
+                    reportRows,
+                    token => FenceAsync(run, token, captureJournal: false),
                     ct
                 );
                 await using var reportTx = await db.Database.BeginTransactionAsync(ct);
@@ -311,6 +349,7 @@ public sealed class SsMigrationExecutor(
                         "IndependentO1ToO5CaptureComparisonRequired"
                     );
                 await PersistAsync(run, session, ct);
+                await SsMigrationRunAudit.WriteAsync(db, run.Id, ct);
                 await reportTx.CommitAsync(ct);
                 return;
             }
@@ -328,6 +367,13 @@ public sealed class SsMigrationExecutor(
                 )
             );
             var rows = await reader.ReadAsync(tables, settings.BatchSize, ct, job == "MyTeam" ? boundary : null);
+            await SsMigrationRunAudit.RememberSourceAsync(
+                db,
+                run.Id,
+                rows,
+                token => FenceAsync(run, token, captureJournal: false),
+                ct
+            );
             if (job == "Training" && settings.PersistenceMode == MigrationPersistenceMode.Bulk)
             {
                 // Same acquisition, lineage, run lock, fence and counters; no rollback journal is
@@ -337,9 +383,29 @@ public sealed class SsMigrationExecutor(
                 ).ExecuteAsync(
                     run,
                     rows,
+                    source.HistoryStartDate,
+                    settings.IncludeExcused,
+                    settings.BulkChunkSize,
+                    token => FenceAsync(run, token, captureJournal: false),
+                    ct
+                );
+                return;
+            }
+            if (job == "Scheduling" && settings.PersistenceMode == MigrationPersistenceMode.Bulk)
+            {
+                // Same rules as PerRow over an in-memory target image; same acquisition, lineage,
+                // run lock, fence and counters; no rollback journal (undo: SsBulkUndo).
+                await (
+                    schedulingBulk
+                    ?? throw new InvalidOperationException("SS Scheduling bulk writer is not registered.")
+                ).ExecuteAsync(
+                    run,
+                    rows,
                     boundary,
                     source.HistoryStartDate,
+                    settings.BatchSize,
                     settings.BulkChunkSize,
+                    (businessValidators ?? []).Any(),
                     token => FenceAsync(run, token, captureJournal: false),
                     ct
                 );
@@ -354,12 +420,14 @@ public sealed class SsMigrationExecutor(
                 token => FenceAsync(run, token)
             );
             await batches.BeginAsync(ct);
-            await WriteJobAsync(job, rows, session, boundary, ct);
+            await WriteJobAsync(job, rows, session, boundary, settings.IncludeExcused, ct);
             await batches.CommitAsync(true, ct);
             return;
         }
         catch (Exception ex)
         {
+            var cause = MigrationTechnicalFailure.Describe(ex);
+            Console.Error.WriteLine($"SsMigrationFailure Run={run.Id} Job={job} Cause={cause}");
             if (
                 db.Database.GetDbConnection().Database
                     is "unified_ss_rehearsal_repartition_v4"
@@ -371,12 +439,17 @@ public sealed class SsMigrationExecutor(
                 if (ex is Npgsql.PostgresException pg)
                     Console.WriteLine(
                         "SafeSqlState="
-                            + pg.SqlState
+                            + (MigrationTechnicalFailure.SafeSqlState(pg.SqlState) ? pg.SqlState : "invalid")
                             + ";Position="
                             + pg.Position
                             + ";Table="
-                            + pg.TableName
-                            + (pg.MessageText == "Simulation schema clone failed" ? ";Phase=" + pg.Hint : "")
+                            + (MigrationTechnicalFailure.SafeIdentifier(pg.TableName) ? pg.TableName : "unavailable")
+                            + (
+                                pg.MessageText == "Simulation schema clone failed"
+                                && pg.Hint is "inventory" or "create" or "copy" or "sequence" or "foreign-key"
+                                    ? ";Phase=" + pg.Hint
+                                    : ""
+                            )
                     );
                 foreach (
                     var frame in new System.Diagnostics.StackTrace(ex, true)
@@ -390,28 +463,26 @@ public sealed class SsMigrationExecutor(
                         $"SafeFrame={frame.GetMethod()?.DeclaringType?.Name}.{frame.GetMethod()?.Name}:{frame.GetFileLineNumber()}"
                     );
             }
-            db.ChangeTracker.Clear();
-            var persisted = await db.DataMigrationRuns.SingleAsync(x => x.Id == run.Id, CancellationToken.None);
-            if (persisted.Status != "Running")
-                throw new InvalidOperationException("SS migration stopped after its run fence was revoked.");
-            if (job == "Report" && session.Outcomes.Count > 0)
+            bool failed;
+            try
             {
-                // The report transaction rolled back, but already discovered validation failures
-                // must not be hidden by a later technical error.
-                foreach (var outcome in session.Outcomes)
-                    await SsBatchProgress.UpsertOutcomeAsync(db, outcome, CancellationToken.None);
-                persisted.FailedCount = session.Outcomes.Count(x => x.Outcome == "Failed");
-                persisted.RejectedCount = session.Outcomes.Count(x => x.Outcome == "Rejected");
+                failed = await SsMigrationRunAudit.FailAsync(
+                    db,
+                    run.Id,
+                    ex is OperationCanceledException ? "Canceled" : "ExecutionFailed",
+                    job == "Report"
+                        ? "SS report did not complete; inspect migration-only evidence. Cause: " + cause
+                        : "SS job failed; current batch rolled back. Earlier committed batches and retry/progress evidence are retained. Cause: "
+                            + cause,
+                    job == "Report" ? session.Outcomes : null
+                );
             }
-            MigrationTechnicalFailure.Record(
-                db,
-                persisted,
-                ex is OperationCanceledException ? "Canceled" : "ExecutionFailed",
-                job == "Report"
-                    ? "SS report did not complete; inspect migration-only evidence."
-                    : "SS job failed; current batch rolled back. Earlier committed batches and retry/progress evidence are retained."
-            );
-            await db.SaveChangesAsync(CancellationToken.None);
+            catch
+            {
+                throw new SsMigrationTerminalizationException();
+            }
+            if (!failed)
+                throw new InvalidOperationException("SS migration stopped after its run fence was revoked.");
             throw new InvalidOperationException("SS migration failed; inspect migration-only run evidence.");
         }
     }
@@ -421,13 +492,14 @@ public sealed class SsMigrationExecutor(
         Dictionary<string, List<SsRow>> rows,
         SsWriteSession session,
         DateTimeOffset boundary,
+        bool includeExcused,
         CancellationToken ct
     )
     {
         if (job == "MyTeam")
             await myTeam.WriteAsync(rows, session, boundary, ct);
         if (job == "Training")
-            await training.WriteAsync(rows, session, boundary, ct);
+            await training.WriteAsync(rows, session, includeExcused, ct); // Training has no history date limit.
         if (job == "Scheduling")
         {
             await scheduling.WriteAsync(rows, session, boundary, ct);

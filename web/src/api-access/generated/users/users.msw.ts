@@ -13,7 +13,9 @@ import { Gender } from '../models';
 import type {
   AssignUserRoleRequestDto,
   ExpireUserRoleRequestDto,
+  PagedUserResponse,
   PostApiUsersIdUploadPhotoBody,
+  UserNameResponse,
   UserRequestDto,
   UserResponse,
   UserRoleResponseDto,
@@ -196,6 +198,114 @@ export const getPostApiUsersResponseMock = (
       pendingRegistration: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
       photoUrl: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
       lastPhotoUpdate: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+      ...overrideResponse,
+    },
+  ]);
+
+export const getGetApiUsersPagedResponseMock = (
+  overrideResponse: Partial<Extract<PagedUserResponse, object>> = {},
+): PagedUserResponse =>
+  faker.helpers.arrayElement([
+    {
+      page: faker.number.int(),
+      pageSize: faker.number.int(),
+      totalCount: faker.number.int(),
+      data: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        idirName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        idirId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        isEnabled: faker.datatype.boolean(),
+        firstName: (() => faker.person.firstName())(),
+        lastName: (() => faker.person.lastName())(),
+        email: (() => faker.internet.email())(),
+        gender: faker.helpers.arrayElement(Object.values(Gender)),
+        rank: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+        badgeNumber: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+        employeeNumber: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        homeLocationId: faker.helpers.arrayElement([faker.number.int(), null]),
+        userLocations: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            id: faker.helpers.arrayElement([faker.number.int(), undefined]),
+            locationId: faker.helpers.arrayElement([faker.number.int(), undefined]),
+            effectiveFrom: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+            effectiveUntil: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]),
+          })),
+          undefined,
+        ]),
+        trainingProfileId: faker.helpers.arrayElement([faker.number.int(), null]),
+        lastLogin: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+        pendingRegistration: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        photoUrl: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+        lastPhotoUpdate: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+      })),
+      ...overrideResponse,
+    },
+    {
+      page: faker.number.int(),
+      pageSize: faker.number.int(),
+      totalCount: faker.number.int(),
+      data: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        idirName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        idirId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        isEnabled: faker.datatype.boolean(),
+        firstName: (() => faker.person.firstName())(),
+        lastName: (() => faker.person.lastName())(),
+        email: (() => faker.internet.email())(),
+        gender: faker.helpers.arrayElement(Object.values(Gender)),
+        rank: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+        badgeNumber: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+        employeeNumber: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        homeLocationId: faker.helpers.arrayElement([faker.number.int(), null]),
+        userLocations: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            id: faker.helpers.arrayElement([faker.number.int(), undefined]),
+            locationId: faker.helpers.arrayElement([faker.number.int(), undefined]),
+            effectiveFrom: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+            effectiveUntil: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]),
+          })),
+          undefined,
+        ]),
+        trainingProfileId: faker.helpers.arrayElement([faker.number.int(), null]),
+        lastLogin: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+        pendingRegistration: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        photoUrl: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+        lastPhotoUpdate: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+      })),
+      ...overrideResponse,
+    },
+    {
+      page: faker.number.int(),
+      pageSize: faker.number.int(),
+      totalCount: faker.number.int(),
+      data: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        idirName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        idirId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        isEnabled: faker.datatype.boolean(),
+        firstName: (() => faker.person.firstName())(),
+        lastName: (() => faker.person.lastName())(),
+        email: (() => faker.internet.email())(),
+        gender: faker.helpers.arrayElement(Object.values(Gender)),
+        rank: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+        badgeNumber: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+        employeeNumber: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        homeLocationId: faker.helpers.arrayElement([faker.number.int(), null]),
+        userLocations: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            id: faker.helpers.arrayElement([faker.number.int(), undefined]),
+            locationId: faker.helpers.arrayElement([faker.number.int(), undefined]),
+            effectiveFrom: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+            effectiveUntil: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]),
+          })),
+          undefined,
+        ]),
+        trainingProfileId: faker.helpers.arrayElement([faker.number.int(), null]),
+        lastLogin: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+        pendingRegistration: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        photoUrl: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+        lastPhotoUpdate: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+      })),
       ...overrideResponse,
     },
   ]);
@@ -384,6 +494,15 @@ export const getPutApiUsersIdResponseMock = (
       lastPhotoUpdate: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
       ...overrideResponse,
     },
+  ]);
+
+export const getGetApiUsersIdNameResponseMock = (
+  overrideResponse: Partial<Extract<UserNameResponse, object>> = {},
+): UserNameResponse =>
+  faker.helpers.arrayElement([
+    { firstName: (() => faker.person.firstName())(), lastName: (() => faker.person.lastName())(), ...overrideResponse },
+    { firstName: (() => faker.person.firstName())(), lastName: (() => faker.person.lastName())(), ...overrideResponse },
+    { firstName: (() => faker.person.firstName())(), lastName: (() => faker.person.lastName())(), ...overrideResponse },
   ]);
 
 export const getGetApiUsersIdRolesResponseMock = (): UserRoleResponseDto[] =>
@@ -622,6 +741,27 @@ export const getPostApiUsersMockHandler = (
   );
 };
 
+export const getGetApiUsersPagedMockHandler = (
+  overrideResponse?:
+    PagedUserResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PagedUserResponse> | PagedUserResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/paged',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetApiUsersPagedResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetApiUsersIdMockHandler = (
   overrideResponse?:
     | UserResponse
@@ -661,6 +801,28 @@ export const getPutApiUsersIdMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getPutApiUsersIdResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetApiUsersIdNameMockHandler = (
+  overrideResponse?:
+    | UserNameResponse
+    | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<UserNameResponse> | UserNameResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ id: string }>(
+    '*/api/users/:id/name',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetApiUsersIdNameResponseMock(),
         { status: 200 },
       );
     },
@@ -785,8 +947,10 @@ export const getPostApiUsersIdUploadPhotoMockHandler = (
 export const getUsersMock = () => [
   getGetApiUsersMockHandler(),
   getPostApiUsersMockHandler(),
+  getGetApiUsersPagedMockHandler(),
   getGetApiUsersIdMockHandler(),
   getPutApiUsersIdMockHandler(),
+  getGetApiUsersIdNameMockHandler(),
   getGetApiUsersIdRolesMockHandler(),
   getPostApiUsersIdRolesMockHandler(),
   getPostApiUsersIdRolesExpireMockHandler(),

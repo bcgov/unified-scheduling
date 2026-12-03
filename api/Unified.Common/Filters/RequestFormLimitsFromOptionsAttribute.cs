@@ -30,8 +30,7 @@ public sealed class RequestFormLimitsFromOptionsAttribute<TOptions>(string prope
     public IFilterMetadata CreateInstance(IServiceProvider serviceProvider)
     {
         var options = serviceProvider.GetRequiredService<IOptions<TOptions>>().Value;
-        var property =
-            typeof(TOptions).GetProperty(propertyName)
+        var property = typeof(TOptions).GetProperty(propertyName)
             ?? throw new InvalidOperationException($"Property '{propertyName}' not found on {typeof(TOptions).Name}.");
 
         var rawValue = property.GetValue(options);

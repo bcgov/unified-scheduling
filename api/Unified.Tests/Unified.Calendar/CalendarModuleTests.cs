@@ -101,12 +101,10 @@ public sealed class CalendarModuleTests
         where TService : class
         where TImplementation : class, TService
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TImplementation)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TImplementation)
         );
     }
 
@@ -114,48 +112,40 @@ public sealed class CalendarModuleTests
         where TService : class
         where TImplementation : class, TService
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Singleton
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TImplementation)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Singleton
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TImplementation)
         );
     }
 
     private static void AssertContainsScopedSelfRegistration<TService>(IServiceCollection services)
         where TService : class
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Scoped
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TService)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Scoped
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TService)
         );
     }
 
     private static void AssertContainsSingletonSelfRegistration<TService>(IServiceCollection services)
         where TService : class
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Singleton
-                && descriptor.ServiceType == typeof(TService)
-                && descriptor.ImplementationType == typeof(TService)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Singleton
+            && descriptor.ServiceType == typeof(TService)
+            && descriptor.ImplementationType == typeof(TService)
         );
     }
 
     private static void AssertContainsSingletonInstance<TService>(IServiceCollection services, TService instance)
         where TService : class
     {
-        Assert.Contains(
-            services,
-            descriptor =>
-                descriptor.Lifetime == ServiceLifetime.Singleton
-                && descriptor.ServiceType == typeof(TService)
-                && ReferenceEquals(descriptor.ImplementationInstance, instance)
+        Assert.Contains(services, descriptor =>
+            descriptor.Lifetime == ServiceLifetime.Singleton
+            && descriptor.ServiceType == typeof(TService)
+            && ReferenceEquals(descriptor.ImplementationInstance, instance)
         );
     }
 

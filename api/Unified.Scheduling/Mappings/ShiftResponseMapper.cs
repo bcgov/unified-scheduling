@@ -3,6 +3,7 @@ using Unified.Calendar.Services;
 using Unified.Db.Models.Calendar;
 using Unified.Db.Models.Scheduling;
 using Unified.Scheduling.Models;
+using Unified.Scheduling.Services;
 
 namespace Unified.Scheduling.Mappings;
 
@@ -29,6 +30,10 @@ internal static class ShiftResponseMapper
         {
             Id = shiftSeries.Id,
             ConcurrencyToken = shiftSeries.ConcurrencyToken,
+            CreatedById = shiftSeries.CreatedById,
+            CreatedOn = shiftSeries.CreatedOn == default ? null : shiftSeries.CreatedOn,
+            UpdatedById = shiftSeries.UpdatedById,
+            UpdatedOn = shiftSeries.UpdatedOn,
             LunchAvailableMinutes = shiftSeries.LunchAvailableMinutes,
             WorkedLunchMinutes = shiftSeries.WorkedLunchMinutes,
             ShiftEntryIds = entryIds.Select(entry => entry.ShiftEntryId).ToList(),
@@ -56,6 +61,10 @@ internal static class ShiftResponseMapper
         {
             Id = shiftEntry.Id,
             ConcurrencyToken = shiftEntry.ConcurrencyToken,
+            CreatedById = shiftEntry.CreatedById,
+            CreatedOn = shiftEntry.CreatedOn == default ? null : shiftEntry.CreatedOn,
+            UpdatedById = shiftEntry.UpdatedById,
+            UpdatedOn = shiftEntry.UpdatedOn,
             LunchAvailableMinutes = shiftEntry.LunchAvailableMinutes,
             WorkedLunchMinutes = shiftEntry.WorkedLunchMinutes,
             ShiftSeriesId = shiftEntry.ShiftSeriesId,
@@ -70,10 +79,7 @@ internal static class ShiftResponseMapper
         IEnumerable<ShiftAssignmentEntry> links
     ) =>
         links
-            .Where(link =>
-                link.Users.Count > 0
-                && link.AssignmentEntry?.Event?.StatusTypeCode != CalendarEventStatusTypeCodes.Cancelled
-            )
+            .Where(ShiftAssignmentGuards.HasAllocationOnAssignment)
             .Select(link =>
             {
                 var userIds = link.Users.Select(user => user.UserId).Distinct().ToList();

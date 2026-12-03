@@ -14,7 +14,7 @@ namespace Unified.DataMigration.Services.Bulk;
 /// <summary>
 /// Post-image of one target row: migration fingerprint, row version and audited column values.
 /// <see cref="PersistedValues"/> holds every persisted column except concurrency tokens, so change detection
-/// sees edits to audit-excluded columns too (Audit.NET still records such an update, with no values).
+/// sees edits to audit-excluded columns too (when enabled, Audit.NET records such an update without values).
 /// </summary>
 internal sealed record SsBulkTargetImage(
     string Key,
@@ -220,6 +220,15 @@ internal static class SsBulkTargets
             ?.Interceptors?.Any(x => x.GetType().Name == "AuditableEntityInterceptor") == true
             ? User.SystemUser
             : null;
+
+    /// <summary>
+    /// True when the context runs Unified.Scheduling's SchedulingConcurrencyInterceptor, which bumps owning
+    /// scheduling roots when their children change. Bulk Scheduling mirrors it so row images stay identical.
+    /// </summary>
+    internal static bool PropagatesSchedulingRoots(UnifiedDbContext db) =>
+        db.GetService<IDbContextOptions>()
+            .FindExtension<CoreOptionsExtension>()
+            ?.Interceptors?.Any(x => x.GetType().Name == "SchedulingConcurrencyInterceptor") == true;
 
     internal static bool AuditEnabled(UnifiedDbContext db) =>
         !global::Audit.Core.Configuration.AuditDisabled && !db.AuditDisabled;

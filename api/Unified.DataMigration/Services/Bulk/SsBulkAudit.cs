@@ -10,11 +10,11 @@ using Unified.Db.Models.UserManagement;
 namespace Unified.DataMigration.Services.Bulk;
 
 /// <summary>
-/// Business-table audit rows for bulk writes. PerRow saves are audited by Audit.NET through
-/// <c>SaveChanges</c>; bulk SQL bypasses it, so equivalent <c>AuditRecords</c> (Added / Modified,
-/// background "System" actor, same column exclusions and JSON shape) are written by binary COPY.
-/// Migration ledger tables (DataMigration*) are not audited in Bulk mode.
-/// No-op when auditing is disabled (tests and contexts with <c>AuditDisabled</c>).
+/// Optional business-table audit rows for bulk writes. Bulk SQL bypasses Audit.NET, so when
+/// auditing is enabled these <c>AuditRecords</c> are written by binary COPY. SS migration
+/// execution disables auditing only on its dedicated context; consequently its bulk writes
+/// produce no per-row audit records and are represented by the explicit terminal run summary.
+/// Migration ledger tables (DataMigration*) are not audited here.
 /// </summary>
 internal sealed class SsBulkAudit(UnifiedDbContext db)
 {
@@ -143,8 +143,14 @@ internal sealed class SsBulkAudit(UnifiedDbContext db)
         rows.Clear();
     }
 
+    // Arrays compare by content, like EF's array value comparers (an equal re-assigned array is not a change).
     private static bool ValueEquals(object? left, object? right) =>
-        left is byte[] a && right is byte[] b ? a.AsSpan().SequenceEqual(b) : Equals(left, right);
+        left switch
+        {
+            byte[] a when right is byte[] b => a.AsSpan().SequenceEqual(b),
+            string[] a when right is string[] b => a.SequenceEqual(b, StringComparer.Ordinal),
+            _ => Equals(left, right),
+        };
 
     private static Task WriteNullableAsync(
         NpgsqlBinaryImporter importer,

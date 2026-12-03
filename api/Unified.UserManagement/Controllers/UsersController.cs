@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Unified.Authorization;
 using Unified.Authorization.Claims;
 using Unified.Common.Filters;
 using Unified.Common.ImageFormat;
@@ -42,6 +43,37 @@ public class UsersController(
     }
 
     /// <summary>
+    /// Returns a page of users filtered by optional query parameters.
+    /// </summary>
+    /// <param name="queryParams">Optional filters and paging (Page, PageSize).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A page of users with the total match count.</returns>
+    [HttpGet("paged")]
+    [Authorize(Policy = UserManagementPolicies.UsersView)]
+    [ProducesResponseType(typeof(PagedUserResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedUserResponse>> GetPaged(
+        [FromQuery] PagedUserQueryParams? queryParams,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!User.HasClaim(UnifiedClaimTypes.Permission, nameof(Permissions.UserGlobalSearch)))
+        {
+            if (
+                !int.TryParse(User.FindFirst(UnifiedClaimTypes.HomeLocationId)?.Value, out var homeLocationId)
+                || homeLocationId <= 0
+                || (queryParams?.LocationId is { Count: > 0 } locations && locations.Any(id => id != homeLocationId))
+            )
+            {
+                return Forbid();
+            }
+
+            queryParams = (queryParams ?? new PagedUserQueryParams()) with { LocationId = [homeLocationId] };
+        }
+
+        return Ok(await userService.GetPagedAsync(queryParams, cancellationToken));
+    }
+
+    /// <summary>
     /// Returns a user by id.
     /// </summary>
     /// <param name="id">The user identifier.</param>
@@ -68,6 +100,26 @@ public class UsersController(
         }
 
         return Ok(user);
+    }
+
+    /// <summary>
+    /// Returns a user's first and last name for audit display.
+    /// </summary>
+    /// <param name="id">The user identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The requested user's name if found.</returns>
+    [HttpGet("{id:guid}/name")]
+    [ProducesResponseType(typeof(UserNameResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UserNameResponse>> GetNameById(Guid id, CancellationToken cancellationToken)
+    {
+        var userName = await userService.GetNameByIdAsync(id, cancellationToken);
+        if (userName is null)
+        {
+            return NotFound();
+        }
+
+        return Ok(userName);
     }
 
     /// <summary>
