@@ -173,7 +173,7 @@ public sealed class SchedulingLeaveSeriesService(
         if (!recurrenceChanged)
         {
             db.ChangeTracker.DetectChanges();
-            foreach (var entry in GetCurrentEntries(entity.LeaveEntries))
+            foreach (var entry in GetUncancelledEntries(entity.LeaveEntries))
             {
                 if (HasEventChanged(entry.Event!))
                     db.Entry(entry).Property(item => item.UpdatedOn).IsModified = true;
