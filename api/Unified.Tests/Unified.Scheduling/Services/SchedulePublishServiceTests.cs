@@ -1120,9 +1120,8 @@ public sealed class SchedulePublishServiceTests : IAsyncLifetime
                 response.Blockers.RestrictedWarnings.Concat(response.Warnings.RestrictedWarnings),
                 warning => warning.EventId == shift.EventId.ToString()
             );
-            var distinctWarning = Assert.Single(
-                response.Warnings.RestrictedWarnings,
-                warning => warning.EventId == secondShift.EventId.ToString()
+            var distinctWarning = Assert.Single(response.Warnings.RestrictedWarnings, warning =>
+                warning.EventId == secondShift.EventId.ToString()
             );
             Assert.Equal("Authorized relief shift", distinctWarning.AuthorizedEvent?.Title);
             Assert.True(response.Warnings.HasRestrictedConflicts);
