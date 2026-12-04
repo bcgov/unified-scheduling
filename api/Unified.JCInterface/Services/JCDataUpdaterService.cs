@@ -262,6 +262,7 @@ namespace Unified.JCInterface.Services
             }
 
             var justinRegions = activeRegions.Where(r => r.JustinId != null).ToList();
+            var failedRegionIds = new HashSet<int>();
 
             foreach (var region in justinRegions)
             {
@@ -274,6 +275,7 @@ namespace Unified.JCInterface.Services
                 }
                 catch (Exception ex)
                 {
+                    failedRegionIds.Add(region.Id);
                     logger.LogWarning(
                         ex,
                         "Failed to fetch location codes for region {RegionId} (JustinId: {JustinId}); continuing sync",
@@ -292,13 +294,24 @@ namespace Unified.JCInterface.Services
             )
                 locationToRegion[locationId.ToString()] = region.Key;
 
+            // Locations in a region whose lookup failed can't be resolved this run, so keep their
+            // existing assignment instead of overwriting it with null.
+            var preservedRegionByAgencyId =
+                failedRegionIds.Count == 0
+                    ? new Dictionary<string, int>()
+                    : await dbContext
+                        .Locations.AsNoTracking()
+                        .Where(l => l.RegionId != null && failedRegionIds.Contains(l.RegionId.Value))
+                        .ToDictionaryAsync(l => l.AgencyId, l => l.RegionId!.Value, cancellationToken);
+
             var locationWithoutRegion = new List<Location>();
             var locations = await locationClient.LocationsAsync(null, true, false, cancellationToken);
             var locationsDb = locations.SelectToList(loc =>
             {
-                var regionId = locationToRegion.TryGetValue(loc.ShortDesc, out var matchedRegionId)
-                    ? matchedRegionId
-                    : null as int?;
+                int? regionId =
+                    locationToRegion.TryGetValue(loc.ShortDesc, out var matchedRegionId) ? matchedRegionId
+                    : preservedRegionByAgencyId.TryGetValue(loc.Code, out var preservedRegionId) ? preservedRegionId
+                    : null;
                 var location = new Location
                 {
                     JustinLocationCode = loc.ShortDesc,
