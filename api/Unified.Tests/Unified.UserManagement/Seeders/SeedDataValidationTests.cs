@@ -88,6 +88,54 @@ public sealed class SeedDataValidationTests
     }
 
     [Fact]
+    public async Task LocationSeeder_ExistingLocation_DoesNotOverwriteAttributesAndAddsMissing()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(cancellationToken);
+        var options = new DbContextOptionsBuilder<UnifiedDbContext>().UseSqlite(connection).Options;
+        await using var dbContext = new SqliteTestUnifiedDbContext(options);
+        await dbContext.Database.EnsureCreatedAsync(cancellationToken);
+        dbContext.Regions.Add(new Region { Id = 4, Name = "Vancouver" });
+        dbContext.Locations.Add(
+            new Location
+            {
+                Id = 2,
+                AgencyId = "SS2",
+                Name = "Operationally renamed",
+                JustinLocationCode = "9999",
+                RegionId = 4,
+                Timezone = "America/Edmonton",
+            }
+        );
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await new LocationSeeder(
+            NullLogger<LocationSeeder>.Instance,
+            [
+                new LocationSeedConfiguration
+                {
+                    Source = "test",
+                    Definitions = SheriffLocationSeedData
+                        .Instance.Definitions.Where(location => location.Id is 2 or 3)
+                        .ToArray(),
+                },
+            ]
+        ).SeedAsync(dbContext, cancellationToken);
+
+        dbContext.ChangeTracker.Clear();
+        var existing = await dbContext.Locations.SingleAsync(location => location.Id == 2, cancellationToken);
+        Assert.Equal("SS2", existing.AgencyId);
+        Assert.Equal("Operationally renamed", existing.Name);
+        Assert.Equal("9999", existing.JustinLocationCode);
+        Assert.Equal(4, existing.RegionId);
+        Assert.Equal("America/Edmonton", existing.Timezone);
+        var added = await dbContext.Locations.SingleAsync(location => location.Id == 3, cancellationToken);
+        Assert.Equal("SS3", added.AgencyId);
+        Assert.Equal("Central Float Pool", added.Name);
+    }
+
+    [Fact]
     public async Task UserSeeder_DuplicateIdirNameAcrossDataSets_ThrowsIgnoringCase()
     {
         var seeder = new UserSeeder(
