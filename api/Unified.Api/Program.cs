@@ -314,8 +314,10 @@ internal partial class Program
             app.UseWhen(
                 context =>
                     context.Request.PathBase.Value is { } pathBase
-                    && (pathBase.Equals(prefix, StringComparison.OrdinalIgnoreCase)
-                        || pathBase.StartsWith(appPath, StringComparison.OrdinalIgnoreCase)),
+                    && (
+                        pathBase.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+                        || pathBase.StartsWith(appPath, StringComparison.OrdinalIgnoreCase)
+                    ),
                 branch => RegisterDashboard(branch, string.Empty)
             );
         }
