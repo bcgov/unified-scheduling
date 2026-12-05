@@ -51,6 +51,7 @@ services:
       - Hangfire__Enabled=${HangfireEnabled:-false}
       - Hangfire__ServerEnabled=${HangfireServerEnabled:-false}
       - Hangfire__DashboardEnabled=${HangfireDashboardEnabled:-false}
+      - Hangfire__DashboardPrefixPath=${HangfireDashboardPrefixPath:-}
       - Hangfire__PrepareSchemaIfNecessary=${HangfirePrepareSchemaIfNecessary:-true}
       - Hangfire__RetryCount=${HangfireRetryCount:-3}
       - FeatureFlags__DataMigration__Enabled
