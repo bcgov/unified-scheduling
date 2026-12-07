@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using Hangfire;
 using Microsoft.AspNetCore.DataProtection;
@@ -46,6 +47,8 @@ using Unified.Training.Controllers;
 using Unified.UserManagement;
 using Unified.UserManagement.Controllers;
 using SharedDataProtectionOptions = Unified.Infrastructure.Options.DataProtectionOptions;
+
+[assembly: InternalsVisibleTo("Unified.Tests")]
 
 var builder = WebApplication.CreateBuilder(args);
 var hangfireOptions = builder.Configuration.GetSection(HangfireOptions.SectionName).Get<HangfireOptions>()
@@ -271,14 +274,7 @@ var app = builder.Build();
     var hangfireConnectionString = builder.Configuration.GetValue<string>("DatabaseConnectionString");
     if (hangfireOptions.Enabled && hangfireOptions.DashboardEnabled && !string.IsNullOrEmpty(hangfireConnectionString))
     {
-        app.UseHangfireDashboard(
-            "/hangfire",
-            new DashboardOptions
-            {
-                Authorization = [new HangfireDashboardAuthorizationFilter()],
-                DisplayStorageConnectionString = false,
-            }
-        );
+        Program.ConfigureHangfireDashboard(app, hangfireOptions.DashboardPrefixPath);
     }
 
     app.MapControllers();
@@ -303,4 +299,43 @@ static void ValidateUniqueFeatureFlagSources(IServiceProvider services)
     throw new InvalidOperationException(
         $"Duplicate IFeatureFlags source registrations detected. Each source must be unique. Conflicts: {string.Join("; ", duplicateSources)}"
     );
+}
+
+internal partial class Program
+{
+    internal static void ConfigureHangfireDashboard(IApplicationBuilder app, string? dashboardPrefixPath)
+    {
+        var prefix = dashboardPrefixPath?.TrimEnd('/') ?? string.Empty;
+        var appPath = prefix + "/";
+
+        if (prefix.Length > 0)
+        {
+            // Hangfire prepends PrefixPath to the request's existing PathBase.
+            app.UseWhen(
+                context =>
+                    context.Request.PathBase.Value is { } pathBase
+                    && (
+                        pathBase.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+                        || pathBase.StartsWith(appPath, StringComparison.OrdinalIgnoreCase)
+                    ),
+                branch => RegisterDashboard(branch, string.Empty)
+            );
+        }
+
+        RegisterDashboard(app, prefix);
+
+        void RegisterDashboard(IApplicationBuilder dashboard, string prefixPath)
+        {
+            var options = new DashboardOptions
+            {
+                Authorization = [new HangfireDashboardAuthorizationFilter()],
+                DisplayStorageConnectionString = false,
+                PrefixPath = prefixPath,
+            };
+            if (prefix.Length > 0)
+                options.AppPath = appPath;
+
+            dashboard.UseHangfireDashboard("/hangfire", options);
+        }
+    }
 }

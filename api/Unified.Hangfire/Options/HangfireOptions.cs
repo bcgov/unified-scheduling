@@ -26,6 +26,8 @@ public class HangfireOptions
     /// </summary>
     public bool DashboardEnabled { get; set; } = true;
 
+    public string DashboardPrefixPath { get; set; } = string.Empty;
+
     /// <summary>
     /// When true, Hangfire attempts to create/upgrade its schema at runtime.
     /// Keep false in deployed environments that use least-privilege API credentials.
