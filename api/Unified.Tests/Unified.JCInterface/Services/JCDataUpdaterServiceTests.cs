@@ -162,6 +162,70 @@ public class JCDataUpdaterServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SyncLocationsAsync_WhenRegionLookupFails_PreservesExistingRegionAssignment()
+    {
+        // Arrange
+        var workingRegion = new Region
+        {
+            JustinId = 1,
+            Name = "Vancouver Island",
+            CreatedById = User.SystemUser,
+        };
+        var failingRegion = new Region
+        {
+            JustinId = 2,
+            Name = "Lower Mainland",
+            CreatedById = User.SystemUser,
+        };
+        _dbContext.Regions.AddRange(workingRegion, failingRegion);
+        await _dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        _dbContext.Locations.Add(
+            new Location
+            {
+                AgencyId = "AGENCY2",
+                Name = "Vancouver Law Courts",
+                JustinLocationCode = "200",
+                Timezone = "America/Vancouver",
+                RegionId = failingRegion.Id,
+                CreatedById = User.SystemUser,
+            }
+        );
+        await _dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        _dbContext.ChangeTracker.Clear();
+
+        var service = CreateService(
+            request =>
+            {
+                var path = request.RequestUri!.AbsolutePath;
+                if (path.Contains("/regions/2/"))
+                    throw new HttpRequestException("JC-Interface unavailable");
+                if (path.Contains("/locations/codes"))
+                    return "[100]";
+                if (path.EndsWith("/locations"))
+                    return """
+                        [
+                            { "codeType": "Location", "code": "AGENCY1", "shortDesc": "100", "longDesc": "Victoria Law Courts", "flex": "" },
+                            { "codeType": "Location", "code": "AGENCY2", "shortDesc": "200", "longDesc": "Vancouver Law Courts", "flex": "" }
+                        ]
+                        """;
+                return "[]";
+            },
+            new JCInterfaceOptions { AssociateUsersWithNoLocationToVictoria = false }
+        );
+
+        // Act
+        await service.SyncLocationsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        var locations = await _dbContext
+            .Locations.AsNoTracking()
+            .ToDictionaryAsync(l => l.AgencyId, l => l.RegionId, TestContext.Current.CancellationToken);
+        Assert.Equal(workingRegion.Id, locations["AGENCY1"]);
+        Assert.Equal(failingRegion.Id, locations["AGENCY2"]);
+    }
+
+    [Fact]
     public async Task SyncLocationsAsync_WhenNonJcLocationRegionMappingConfigured_AssignsRegionByLocationName()
     {
         // Arrange

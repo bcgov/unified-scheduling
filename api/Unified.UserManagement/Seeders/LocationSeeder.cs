@@ -7,7 +7,8 @@ using Unified.Db.Models;
 namespace Unified.UserManagement.Seeders;
 
 /// <summary>
-/// Aggregates configured location data sets and upserts them into the Location table.
+/// Aggregates configured location data sets and inserts locations whose Id does not already exist;
+/// existing locations are left unchanged to preserve operational edits.
 /// </summary>
 public sealed class LocationSeeder(
     ILogger<LocationSeeder> logger,
@@ -24,7 +25,7 @@ public sealed class LocationSeeder(
         var seedLocations = configurations.SelectMany(configuration => configuration.Definitions).ToArray();
 
         var createdCount = 0;
-        var updatedCount = 0;
+        var skippedCount = 0;
 
         foreach (var seedLocation in seedLocations)
         {
@@ -52,20 +53,18 @@ public sealed class LocationSeeder(
                 continue;
             }
 
-            Logger.LogInformation("Updating fields for location with Id {Id}...", seedLocation.Id);
-            existingLocation.AgencyId = seedLocation.AgencyId;
-            existingLocation.Name = seedLocation.Name;
-            existingLocation.JustinLocationCode = seedLocation.JustinLocationCode;
-            existingLocation.RegionId = seedLocation.RegionId;
-            existingLocation.Timezone = seedLocation.Timezone;
-            updatedCount++;
+            Logger.LogInformation(
+                "Location exists attribute will not be updated to prevent overriding operational changes {Id}...",
+                seedLocation.Id
+            );
+            skippedCount++;
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
         Logger.LogInformation(
-            "Location seeding complete. Created {CreatedCount}, updated {UpdatedCount}.",
+            "Location seeding complete. Created {CreatedCount}, skipped {SkippedCount}.",
             createdCount,
-            updatedCount
+            skippedCount
         );
     }
 
