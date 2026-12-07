@@ -9,6 +9,7 @@ export interface CalendarAlert {
   severity: CalendarAlertSeverity;
   source?: string;
   dismissible?: boolean;
+  showInPrint?: boolean;
 }
 
 export const useCalendarAlertStore = defineStore('calendar-alerts', () => {

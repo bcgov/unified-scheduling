@@ -40,6 +40,7 @@ import type {
   CalendarRuntimeContext,
 } from '@/modules/calendar/calendarTypes';
 import { mdiAlertCircle, mdiCalendarSync, mdiDotsVertical } from '@mdi/js';
+import { useUsersStore } from '@/stores/Users';
 
 beforeEach(() => setActivePinia(createPinia()));
 
@@ -516,6 +517,17 @@ describe('scheduling calendar view model', () => {
   });
 
   it('shows each leave event only in its matching user and date cell', () => {
+    useUsersStore().allUsers = ['user-1', 'user-2'].map((id) => ({
+      id,
+      homeLocationId: 1,
+      idirName: id,
+      firstName: id,
+      lastName: 'User',
+      email: '',
+      employeeNumber: '',
+      isEnabled: true,
+      gender: 'Male',
+    }));
     const leaveEvent: CalendarSchedulingEvent = {
       id: 'scheduling.leave-entry.1',
       type: 'scheduling.leave',
@@ -533,7 +545,8 @@ describe('scheduling calendar view model', () => {
           'scheduling.events': {
             moduleId: 'scheduling',
             contributionId: 'scheduling.events',
-            events: [leaveEvent],
+            events: [],
+            data: { leaveEvents: [leaveEvent] },
             resources: [
               {
                 id: 'user-1',
@@ -556,6 +569,7 @@ describe('scheduling calendar view model', () => {
       {
         startDate: '2025-01-13',
         endDate: '2025-01-20',
+        locationId: 1,
         filters: { timeZone: 'America/Vancouver' },
       },
       'week',

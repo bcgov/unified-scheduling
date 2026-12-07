@@ -9,7 +9,6 @@ import { repeatOptions, type RepeatMode } from '@/modules/scheduling/calendarSch
 import { defaultEndTime, defaultStartTime, timeOptions } from '@/modules/scheduling/schedulingDateTime';
 import { resolveSchedulingTimeZoneId } from '@/modules/scheduling/schedulingTimeZone';
 import { expandSchedulingRecurrence } from '@/modules/scheduling/schedulingRecurrence';
-import { useLocationsStore } from '@/stores/LocationsStore';
 import { toUtcBusinessDate } from '@/utils/utcBusinessDate';
 import type { SelectOption, SelectValue } from '@/types/select';
 import { DateTime } from 'luxon';
@@ -18,7 +17,6 @@ import { useLeaveTypeOptions } from '../composables/useLeaveTypeOptions';
 
 export type LeaveFormData = {
   userIds?: string[];
-  locationId?: number | null;
   leaveType?: string | number | null;
   date?: string;
   allDay?: boolean;
@@ -56,7 +54,6 @@ const emit = defineEmits<{
   (event: 'validation-change', hasError: boolean): void;
 }>();
 
-const locationsStore = useLocationsStore();
 const {
   filterLeaveTypeOptionsByDate,
   leaveTypeOptions: allLeaveTypeOptions,
@@ -181,20 +178,6 @@ const updateEmployees = (value: SelectValue | undefined) => {
       />
       <p v-if="formErrors.userIds" class="user-leave__field-error">{{ formErrors.userIds }}</p>
     </div>
-
-    <label class="user-leave__label" for="user-leave-location">
-      Location<UaRequiredIndicator v-if="showRequired" />
-    </label>
-    <UaSelect
-      id="user-leave-location"
-      :model-value="modelValue.locationId"
-      :items="locationsStore.selectOptions"
-      :disabled="disabled"
-      placeholder="Select a location"
-      aria-label="Location"
-      :aria-required="showRequired || undefined"
-      @update:model-value="(value) => updateField('locationId', typeof value === 'number' ? value : null)"
-    />
 
     <label class="user-leave__label" for="user-leave-type">
       Leave Type<UaRequiredIndicator v-if="showRequired" />

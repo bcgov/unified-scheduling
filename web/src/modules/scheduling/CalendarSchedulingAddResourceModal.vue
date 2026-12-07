@@ -88,6 +88,14 @@ const loanOutFormData = ref<LoanOutFormData>({
   notes: '',
 });
 const leaveHasValidationError = ref(false);
+const leaveFormData = ref<LeaveFormData>({
+  allDay: false,
+  userIds: props.resource?.type === 'user' ? [props.resource.id] : [],
+  date: props.initialDate ?? '',
+  startTime: defaultStartTime,
+  endTime: defaultEndTime,
+  notes: '',
+});
 const createdShiftId = ref<number | null>(null);
 const hasCreatedUnpublishedShift = computed(() => createdShiftId.value !== null);
 const refreshCalendarOnClose = ref(false);
@@ -104,19 +112,6 @@ const activeLocationId = computed<number | null>(() => {
   const parsedLocationId = Number(candidate);
   return Number.isFinite(parsedLocationId) ? parsedLocationId : null;
 });
-
-const leaveFormData = ref<LeaveFormData>({
-  allDay: false,
-  userIds: props.resource?.type === 'user' ? [props.resource.id] : [],
-  locationId: activeLocationId.value,
-  date: props.initialDate ?? '',
-  startTime: defaultStartTime,
-  endTime: defaultEndTime,
-  notes: '',
-});
-const leaveTimeZoneId = computed(() =>
-  resolveSchedulingTimeZoneId(locationsStore.entitiesMap[leaveFormData.value.locationId ?? '']?.timezone),
-);
 
 const formData = ref<ShiftResourceFormData>(createInitialFormData(props.resource, props.initialDate));
 const { employeeOptions, getHomeEmployeeOptions, isLoadingUsers } = useSchedulingEmployeeOptions(
@@ -177,7 +172,6 @@ watch(
     leaveFormData.value = {
       allDay: false,
       userIds: resource?.type === 'user' ? [resource.id] : [],
-      locationId: activeLocationId.value,
       date: initialDate ?? '',
       startTime: '',
       endTime: '',
@@ -433,7 +427,8 @@ async function handleSaveLeave() {
   }
 
   const built = buildLeaveRequest(leaveFormData.value, {
-    timeZoneId: leaveTimeZoneId.value,
+    locationId: activeLocationId.value,
+    timeZoneId: timeZoneId.value,
     employeeOptions: leaveEmployeeOptions.value,
   });
   if (built.error !== undefined) {
@@ -595,7 +590,7 @@ function applyServerValidationErrors(rawError: unknown) {
             :disabled="isSaving || !canCreateLeave"
             :employee-options="leaveEmployeeOptions"
             :loading-employees="isLoadingUsers"
-            :time-zone-id="leaveTimeZoneId"
+            :time-zone-id="timeZoneId"
             show-required
             show-employees
             show-repeat

@@ -166,7 +166,7 @@ describe('Calendar form required indicators', () => {
     });
     await flushPromises();
     const form = wrapper.getComponent(LeaveForm);
-    for (const id of ['location', 'type', 'date']) {
+    for (const id of ['type', 'date']) {
       expect(form.get(`label[for="user-leave-${id}"]`).text()).toContain('(required)');
       expect(form.get(`input#user-leave-${id}`).attributes('aria-required')).toBe('true');
     }
@@ -243,7 +243,7 @@ describe('Calendar form required indicators', () => {
     await flushPromises();
     expect(wrapper.findComponent(UaRequiredIndicator).exists()).toBe(false);
     await wrapper.setProps({ showRequired: true });
-    for (const id of ['employee', 'location', 'type', 'date']) {
+    for (const id of ['employee', 'type', 'date']) {
       expect(wrapper.get(`label[for="user-leave-${id}"]`).text()).toContain('(required)');
       expect(wrapper.get(`input#user-leave-${id}`).attributes('aria-required')).toBe('true');
     }

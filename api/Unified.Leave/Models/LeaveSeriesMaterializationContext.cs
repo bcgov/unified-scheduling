@@ -10,7 +10,4 @@ public sealed record LeaveSeriesMaterializationContext
     public required IReadOnlyCollection<Guid> UserIds { get; init; }
 
     public IReadOnlyCollection<LeaveEntry> ExistingEntries { get; init; } = [];
-
-    /// <summary>Restores an occurrence's overrides and returns false when its slot was previously removed.</summary>
-    public Func<LeaveEntry, bool>? RestoreOccurrence { get; init; }
 }

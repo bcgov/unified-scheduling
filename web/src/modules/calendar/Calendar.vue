@@ -47,6 +47,9 @@ const viewIdByRouteView: Record<string, string> = {
   assignments: assignmentViewId,
 };
 const isPrintMode = computed(() => route.query.mode === 'print');
+const visibleAlerts = computed(() =>
+  calendarAlertStore.alerts.filter((alert) => !isPrintMode.value || alert.showInPrint),
+);
 
 interface CalendarPrintContext {
   viewId: string;
@@ -432,7 +435,7 @@ const loadData = async () => {
   const requestContextKey = dataContextKey.value;
 
   if (activeLocationId.value === undefined) {
-    calendarDataService.cancel();
+    calendarDataService.endSession();
     loading.value = false;
     errorMessage.value = '';
     dataResponse.value = { contributions: {} };
@@ -625,12 +628,12 @@ function waitForAnimationFrame() {
     :class="{ 'calendar-page--print': isPrintMode }"
     :data-render-state="printRenderState"
   >
-    <div v-if="!isPrintMode && calendarAlertStore.alerts.length" class="calendar-alerts">
+    <div v-if="visibleAlerts.length" class="calendar-alerts">
       <UaAlert
-        v-for="alert in calendarAlertStore.alerts"
+        v-for="alert in visibleAlerts"
         :key="alert.id"
         :type="alert.severity"
-        :closable="alert.dismissible !== false"
+        :closable="!isPrintMode && alert.dismissible !== false"
         @close="calendarAlertStore.clearAlert(alert.id)"
       >
         {{ alert.message }}

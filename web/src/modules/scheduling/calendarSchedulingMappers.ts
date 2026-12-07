@@ -84,8 +84,12 @@ import { mdiAlertCircle, mdiCalendarSync, mdiClockOutline, mdiDotsVertical } fro
 import { resolveShiftEntryId } from './calendarSchedulingShiftIds';
 import { createWorkingHoursLookup, formatWorkingHoursMinutes } from './calendarSchedulingWorkingHours';
 import { DateTime } from 'luxon';
-import { defaultSchedulingTimeZoneId, resolveSchedulingTimeZoneFromFilters } from './schedulingTimeZone';
-import { isSchedulingCancelled } from './schedulingLifecycle';
+import {
+  defaultSchedulingTimeZoneId,
+  resolveSchedulingTimeZoneFromFilters,
+  resolveSchedulingTimeZoneId,
+} from './schedulingTimeZone';
+import { isSchedulingCancelled, isSchedulingPublished } from './schedulingLifecycle';
 import { isLoanedOutOnDate } from '@/modules/loanout/loanOutAvailability';
 
 const schedulingShiftContributionId = CalendarContributionId.SchedulingEvents;
@@ -166,7 +170,8 @@ export function buildCalendarSchedulingViewModel(
     (event) => event.type === 'calendar.holiday' || event.eventTypeCode?.toLowerCase() === 'holiday',
   );
   const conflicts = selectCalendarConflicts(response);
-  const leaveEvents = schedulingEvents.filter((event) => isLeaveEvent(event) || isLoanOutEvent(event));
+  const loanOutEvents = schedulingEvents.filter(isLoanOutEvent);
+  const leaveByUser = indexSchedulingCellLeave(response, runtimeContext);
   const trainingEvents = selectContribution(response, 'training.events')?.events ?? [];
   const userResources = selectSchedulingUserResources(response);
   const userResourcesById = new Map(userResources.map((user) => [user.id, user]));
@@ -176,7 +181,7 @@ export function buildCalendarSchedulingViewModel(
       .map((user) => user.id),
   );
   const usersUnavailableForSchedulingAtHomeLocation = filterUsersNotInHomeLocation(
-    schedulingEvents,
+    schedulingEvents.filter((event) => !isLeaveEvent(event)),
     homeLocationUserIds,
     userResourcesById,
   );
@@ -209,8 +214,20 @@ export function buildCalendarSchedulingViewModel(
     : resources;
   const cells: CalendarMatrixCell[] = [];
   for (const user of scheduleResources) {
+    const isUnassignedRow = user.id === unassignedScheduleResourceId;
+    const userLeave = [...(leaveByUser.get(user.id)?.values() ?? [])]
+      .sort((left, right) => left.start.localeCompare(right.start) || left.title.localeCompare(right.title))
+      .map((event) => ({ event, dayRange: getSchedulingLeaveDayRange(event, timeZone) }));
     for (const day of days) {
-      const isUnassignedRow = user.id === unassignedScheduleResourceId;
+      const isLoanOutDay = isLoanedOutOnDate(user.loanOutMetaData, day.date, timeZone);
+      const isAtLocation = locationUserIdsByDate.get(day.date)?.has(user.id) ?? false;
+      const isUnavailable = !isUnassignedRow && !isAtLocation && !isLoanOutDay;
+      const canShowLeave = !isUnassignedRow && !isUnavailable;
+      const userLeaveHeaders = canShowLeave
+        ? userLeave
+            .filter(({ dayRange }) => isIntervalOnMatrixDate(dayRange, day.date, timeZone))
+            .map(({ event }) => buildLeaveCellHeader(event, timeZone))
+        : [];
       const userShiftEvents = isUnassignedRow
         ? shiftEvents.filter((event) => isUnassignedShiftEvent(event) && isEventOnMatrixDate(event, day.date, timeZone))
         : shiftEvents.filter(
@@ -225,20 +242,11 @@ export function buildCalendarSchedulingViewModel(
               isEventOnMatrixDate(event, day.date, timeZone) &&
               assignmentEventBelongsToUserScheduleCell(event, user.id, userShiftEvents),
           );
-      const userLeaveEvents = isUnassignedRow
+      const userLoanOutEvents = isUnassignedRow
         ? []
-        : leaveEvents.filter(
-            (event) =>
-              isCalendarSchedulingEvent(event) &&
-              event.metadata.userIds?.includes(user.id) &&
-              (isLeaveEvent(event)
-                ? isIntervalOnMatrixDate(event, day.date, timeZone)
-                : isEventOnMatrixDate(event, day.date, timeZone)),
+        : loanOutEvents.filter(
+            (event) => event.metadata.userIds?.includes(user.id) && isEventOnMatrixDate(event, day.date, timeZone),
           );
-      const userResource = userResourcesById.get(user.id);
-      const isLoanOutDay = isLoanedOutOnDate(userResource?.loanOutMetaData, day.date, timeZone);
-      const isAtLocation = locationUserIdsByDate.get(day.date)?.has(user.id) ?? false;
-      const isUnavailable = !isUnassignedRow && !isAtLocation && !isLoanOutDay;
       const userTrainingEvents =
         isUnassignedRow || isUnavailable
           ? []
@@ -266,7 +274,8 @@ export function buildCalendarSchedulingViewModel(
                   actionId: CalendarActionId.EventDetail,
                   payload: event,
                 }))),
-          ...userLeaveEvents.map((event) => buildLeaveCellHeader(event, timeZone)),
+          ...userLeaveHeaders,
+          ...userLoanOutEvents.map((event) => buildLeaveCellHeader(event, timeZone)),
           ...userTrainingEvents.map<CalendarMatrixCellHeader>((event) => {
             const currentEventId = { sourceModule: event.sourceModule, eventId: event.id };
             const trainingConflicts = getCalendarConflictsForEventAndResource(currentEventId, user.id, conflicts)
@@ -1021,25 +1030,9 @@ function buildUserSidePanelItems(
     TrainingCalendarEventsData | undefined;
   const rangeStart = DateTime.fromISO(days[0]!.date, { zone: timeZone });
   const rangeEnd = DateTime.fromISO(days[days.length - 1]!.date, { zone: timeZone }).plus({ days: 1 });
-  const leaveEvents =
-    runtimeContext && canViewLeave(runtimeContext)
-      ? selectSidebarWarningEvents(
-          [
-            // Keep projected user membership when restoring the original occurrence's display range.
-            ...schedulingEvents
-              .filter(isLeaveEvent)
-              .map((event) => ({ ...event, ...event.metadata.originalLeaveOccurrence })),
-            ...[schedulingShiftContributionId, ...(loanOutEnabled ? [schedulingLoanOutContributionId] : [])].flatMap(
-              (id) =>
-                (selectContribution(response, id)?.data as CalendarSchedulingEventsData | undefined)?.warningEvents ??
-                [],
-            ),
-          ],
-          rangeStart,
-          rangeEnd,
-          timeZone,
-        )
-      : [];
+  const leaveEvents = runtimeContext
+    ? selectSidebarWarningEvents(selectSchedulingLeaveEvents(response, runtimeContext), rangeStart, rangeEnd, timeZone)
+    : [];
   const trainingEvents =
     runtimeContext &&
     context.locationId != null &&
@@ -1082,6 +1075,47 @@ function buildUserSidePanelItems(
       loanOutMetaData: user.loanOutMetaData,
     },
   }));
+}
+
+function selectSchedulingLeaveEvents(response: CalendarDataResponse, runtime?: CalendarRuntimeContext) {
+  if (runtime && !canViewLeave(runtime)) return [];
+  const contributionIds: string[] = [schedulingShiftContributionId];
+  if (!runtime || canViewLoanOut(runtime)) contributionIds.push(schedulingLoanOutContributionId);
+  return contributionIds
+    .flatMap(
+      (id) => (selectContribution(response, id)?.data as CalendarSchedulingEventsData | undefined)?.leaveEvents ?? [],
+    )
+    .filter(
+      (event) =>
+        !event.cancelledAt &&
+        !isSchedulingCancelled(event.statusTypeCode) &&
+        (runtime?.presentationMode !== 'print' || isSchedulingPublished(event.statusTypeCode)),
+    );
+}
+
+function indexSchedulingCellLeave(response: CalendarDataResponse, runtime?: CalendarRuntimeContext) {
+  const byUser = new Map<string, Map<string, CalendarSchedulingEvent>>();
+  for (const event of selectSchedulingLeaveEvents(response, runtime)) {
+    if (event.exceptionReasonCodes?.includes('IsAway')) continue;
+    const occurrenceId = event.metadata.leaveEntryId ?? event.id;
+    for (const userId of event.metadata.userIds ?? []) {
+      const occurrences = byUser.get(userId) ?? new Map<string, CalendarSchedulingEvent>();
+      if (!occurrences.has(occurrenceId)) occurrences.set(occurrenceId, event);
+      byUser.set(userId, occurrences);
+    }
+  }
+  return byUser;
+}
+
+function getSchedulingLeaveDayRange(event: CalendarSchedulingEvent, timeZone: string) {
+  if (!event.allDay) return event;
+
+  const zone = resolveSchedulingTimeZoneId(event.timeZoneId, timeZone);
+  const start = event.metadata.leaveDate ?? getCalendarEventDateKey(event.start, zone);
+  if (!start) return event;
+
+  const lastDate = event.end ? DateTime.fromISO(event.end, { zone }).minus({ milliseconds: 1 }).toISODate() : null;
+  return { start, end: addDays(lastDate && lastDate >= start ? lastDate : start, 1), allDay: true };
 }
 
 function sidebarWarningEventKey(event: CalendarEventBase) {
@@ -1267,7 +1301,11 @@ export { getCalendarEventDateKey } from './calendarSchedulingDate';
 function isEventOnMatrixDate(event: CalendarEventBase, date: string, timeZone: string) {
   return getCalendarEventDateKey(event.start, event.timeZoneId ?? timeZone) === date;
 }
-function isIntervalOnMatrixDate(event: CalendarEventBase, date: string, timeZone: string) {
+function isIntervalOnMatrixDate(
+  event: Pick<CalendarEventBase, 'start' | 'end' | 'allDay'>,
+  date: string,
+  timeZone: string,
+) {
   if (event.allDay && /^\d{4}-\d{2}-\d{2}$/.test(event.start)) {
     return event.start <= date && date < (event.end ?? addDays(event.start, 1));
   }

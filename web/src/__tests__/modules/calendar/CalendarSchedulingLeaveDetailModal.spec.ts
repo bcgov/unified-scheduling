@@ -39,12 +39,11 @@ function createLeaveEvent(): CalendarSchedulingEvent {
   };
 }
 
-async function mountModal(event = createLeaveEvent()) {
-  const app = await createTestApp({ loadConfig: false, permissions: [Permissions.LeaveEdit] });
+async function mountModal(event = createLeaveEvent(), permissions: Permissions[] = [Permissions.LeaveEdit]) {
+  const app = await createTestApp({ loadConfig: false, permissions });
   useLocationsStore(app.pinia).entities = [
     { id: 3, name: 'Vancouver', timezone: 'America/Vancouver' },
     { id: 8, name: 'Toronto', timezone: 'America/Toronto' },
-    { id: 9, name: 'Edmonton', timezone: 'America/Edmonton' },
   ];
   return mount(CalendarSchedulingLeaveDetailModal, {
     props: { event },
@@ -157,6 +156,41 @@ describe('CalendarSchedulingLeaveDetailModal', () => {
       await vi.waitFor(() => expect(requests).toBe(2));
       await vi.waitFor(() => expect(wrapper.findComponent(LeaveDetailsPanel).props('audit')).toBeTruthy());
       wrapper.unmount();
+    },
+  );
+
+  it.each([
+    { isReadOnly: true, viewingLocation: 3, statusTypeCode: 'Draft', tabs: ['details', 'edit', 'delete'] },
+    { isReadOnly: false, viewingLocation: 8, statusTypeCode: 'Draft', tabs: ['details'] },
+    { isReadOnly: false, viewingLocation: 3, statusTypeCode: 'Active', tabs: ['details', 'edit'] },
+  ])(
+    'uses the stored location and $statusTypeCode status for the original entry at location $viewingLocation',
+    async ({ isReadOnly, viewingLocation, statusTypeCode, tabs }) => {
+      const requested: number[] = [];
+      server.use(
+        http.get('*/api/scheduling/leave/entries/:id', ({ params }) => {
+          requested.push(Number(params.id));
+          return HttpResponse.json({ ...entry, statusTypeCode });
+        }),
+      );
+      const wrapper = await mountModal({ ...createLeaveEvent(), isReadOnly, locationId: viewingLocation }, [
+        Permissions.LeaveEdit,
+        Permissions.LeaveDelete,
+      ]);
+      try {
+        useLocationsStore().setSelectedLocationId(viewingLocation);
+        const vm = wrapper.vm as unknown as {
+          selectedOpenScope: 'event' | null;
+          selectedEntry: unknown;
+          visibleTabs: { id: string }[];
+        };
+        vm.selectedOpenScope = 'event';
+        await vi.waitFor(() => expect(vm.selectedEntry).toBeTruthy());
+        expect(requested).toEqual([entry.id]);
+        expect(vm.visibleTabs.map((tab) => tab.id)).toEqual(tabs);
+      } finally {
+        wrapper.unmount();
+      }
     },
   );
 
@@ -298,56 +332,62 @@ describe('CalendarSchedulingLeaveDetailModal', () => {
     await vm.handleSave();
     await flushPromises();
 
-    expect(saved).toMatchObject({ leaveSeriesId: 77, locationId: 3, timeZoneId: 'America/Vancouver' });
+    expect(saved).toMatchObject({ leaveSeriesId: 77 });
     wrapper.unmount();
   });
 
-  it.each(['event', 'series'] as const)('edits the %s location using the saved local hours', async (scope) => {
-    const path = scope === 'series' ? 'series/77' : 'entries/42';
-    const recurrenceRule = 'FREQ=WEEKLY;COUNT=4';
-    const record = {
-      ...entry,
-      id: scope === 'series' ? 77 : 42,
-      locationId: 8,
-      timeZoneId: 'America/Toronto',
-      ...(scope === 'series' ? { recurrenceRule } : {}),
-    };
-    let saved: unknown;
-    server.use(
-      http.get(`*/api/scheduling/leave/${path}`, () => HttpResponse.json(record)),
-      http.put(`*/api/scheduling/leave/${path}`, async ({ request }) => {
-        saved = await request.json();
-        return HttpResponse.json(record);
-      }),
-    );
-    const wrapper = await mountModal();
-    const vm = wrapper.vm as unknown as {
-      selectOpenScope: (value: typeof scope) => Promise<void>;
-      selectTab: (tabId: 'edit') => void;
-      handleSave: () => Promise<void>;
-    };
-    try {
-      await vm.selectOpenScope(scope);
-      vm.selectTab('edit');
-      await flushPromises();
-      const form = wrapper.getComponent({ name: 'LeaveForm' });
-      expect(form.props('modelValue')).toMatchObject({ locationId: 8, startTime: '13:00', endTime: '14:00' });
-      form.vm.$emit('update:modelValue', { ...form.props('modelValue'), locationId: 9 });
-      await flushPromises();
-      expect(form.props('modelValue')).toMatchObject({ userIds: entry.userIds });
-      await vm.handleSave();
-      expect(saved).toMatchObject({
-        locationId: 9,
-        timeZoneId: 'America/Edmonton',
-        userIds: entry.userIds,
-        startAtUtc: '2026-06-10T19:00:00Z',
-        endAtUtc: '2026-06-10T20:00:00Z',
-        ...(scope === 'series' ? { recurrenceRule } : { leaveSeriesId: 77 }),
-      });
-    } finally {
-      wrapper.unmount();
-    }
-  });
+  it.each(['event', 'series'] as const)(
+    'preserves the stored location and UTC times when editing a %s',
+    async (scope) => {
+      const path = scope === 'series' ? 'series/77' : 'entries/42';
+      const recurrenceRule = 'FREQ=WEEKLY;COUNT=4';
+      const record = {
+        ...entry,
+        id: scope === 'series' ? 77 : 42,
+        locationId: 8,
+        timeZoneId: scope === 'series' ? 'America/Toronto' : null,
+        ...(scope === 'series' ? { recurrenceRule } : {}),
+      };
+      let saved: unknown;
+      server.use(
+        http.get(`*/api/scheduling/leave/${path}`, () => HttpResponse.json(record)),
+        http.put(`*/api/scheduling/leave/${path}`, async ({ request }) => {
+          saved = await request.json();
+          return HttpResponse.json(record);
+        }),
+      );
+      const wrapper = await mountModal();
+      const vm = wrapper.vm as unknown as {
+        selectedOpenScope: typeof scope | null;
+        selectedEntry: unknown;
+        selectedSeries: unknown;
+        selectTab: (tabId: 'edit') => void;
+        handleSave: () => Promise<void>;
+      };
+      try {
+        vm.selectedOpenScope = scope;
+        await vi.waitFor(() => expect(scope === 'series' ? vm.selectedSeries : vm.selectedEntry).toBeTruthy());
+        vm.selectTab('edit');
+        await flushPromises();
+        const form = wrapper.getComponent({ name: 'LeaveForm' });
+        expect(form.props('modelValue')).toMatchObject({ startTime: '13:00', endTime: '14:00' });
+        form.vm.$emit('update:modelValue', { ...form.props('modelValue'), notes: 'Updated notes' });
+        await flushPromises();
+        await vm.handleSave();
+        expect(saved).toMatchObject({
+          locationId: 8,
+          timeZoneId: 'America/Toronto',
+          userIds: entry.userIds,
+          startAtUtc: record.startAtUtc,
+          endAtUtc: record.endAtUtc,
+          notes: 'Updated notes',
+          ...(scope === 'series' ? { recurrenceRule } : { leaveSeriesId: 77 }),
+        });
+      } finally {
+        wrapper.unmount();
+      }
+    },
+  );
 
   it.each([false, true])('offers location members on the leave date (moved: %s)', async (moved) => {
     const homeUserId = '00000000-0000-0000-0000-000000000001';

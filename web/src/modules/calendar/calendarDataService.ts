@@ -17,6 +17,11 @@ class CalendarDataService {
     this.activeAbortController = abortController;
 
     const contributions = registry.getAvailableModuleContributions(runtimeContext, queryContext);
+    for (const contribution of this.sessionContributions) {
+      if (contributions.includes(contribution)) continue;
+      contribution.onDeactivate?.();
+      this.sessionContributions.delete(contribution);
+    }
     contributions.forEach((contribution) => this.sessionContributions.add(contribution));
     const entries = await Promise.all(
       contributions.map(async (contribution) => {

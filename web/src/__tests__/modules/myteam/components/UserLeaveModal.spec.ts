@@ -51,7 +51,7 @@ async function mountModal(
     { id: 8, name: 'Edmonton', timezone: 'America/Edmonton' },
     { id: 9, name: 'Toronto', timezone: 'America/Toronto' },
   ];
-  locationsStore.setSelectedLocationId(9);
+  locationsStore.setSelectedLocationId('9');
   return mount(UserLeaveModal, {
     props: {
       user: { id: 'current-user', homeLocationId } as never,
@@ -72,13 +72,13 @@ async function mountModal(
 
 describe('UserLeaveModal', () => {
   it.each([
-    { startAtUtc: '2026-06-10T17:00:00Z', endAtUtc: '2026-06-10T18:00:00Z', endTime: '11:00' },
-    { startAtUtc: '2026-06-10T17:00:00Z', endAtUtc: null, endTime: null },
-    { startAtUtc: '2026-06-11T02:00:00Z', endAtUtc: null, endTime: null },
+    { startAtUtc: '2026-06-10T17:00:00Z', endAtUtc: '2026-06-10T18:00:00Z', endTime: '11:00', locationId: 3 },
+    { startAtUtc: '2026-06-10T17:00:00Z', endAtUtc: null, endTime: null, locationId: 3 },
+    { startAtUtc: '2026-06-11T02:00:00Z', endAtUtc: null, endTime: null, locationId: null },
   ])(
-    'preserves the loaded end when saving unrelated changes ($startAtUtc, $endAtUtc)',
-    async ({ startAtUtc, endAtUtc, endTime }) => {
-      const loadedEntry = { ...entry, startAtUtc, endAtUtc };
+    'preserves the loaded location and times when saving unrelated changes ($startAtUtc, $endAtUtc)',
+    async ({ startAtUtc, endAtUtc, endTime, locationId }) => {
+      const loadedEntry = { ...entry, startAtUtc, endAtUtc, locationId };
       let saved: unknown;
       server.use(
         http.get('*/api/scheduling/leave/entries/42', () => HttpResponse.json(loadedEntry)),
@@ -87,13 +87,21 @@ describe('UserLeaveModal', () => {
           return HttpResponse.json(loadedEntry);
         }),
       );
-      const wrapper = await mountModal('event', { ...entry, locationId: 9, notes: 'Stale note' }, 8);
+      const wrapper = await mountModal(
+        'event',
+        {
+          ...entry,
+          locationId: 9,
+          timeZoneId: 'America/Toronto',
+          notes: 'Stale note',
+        },
+        8,
+      );
       await vi.waitFor(() => expect(wrapper.get('[data-test="form"]').text()).toContain('Latest server note'));
       expect(wrapper.get('[data-test="form"]').text()).not.toContain('Stale note');
       const form = wrapper.getComponent(LeaveFormStub);
       const modelValue = form.props('modelValue') as LeaveFormData;
       expect(modelValue.endTime).toBe(endTime);
-      expect(modelValue.locationId).toBe(3);
       form.vm.$emit('update:modelValue', { ...modelValue, notes: 'Edited unrelated notes' });
       await flushPromises();
       await wrapper
@@ -105,7 +113,8 @@ describe('UserLeaveModal', () => {
           notes: 'Edited unrelated notes',
           leaveTypeId: 9,
           leaveSeriesId: 77,
-          locationId: 3,
+          locationId,
+          timeZoneId: loadedEntry.timeZoneId,
           startAtUtc,
           endAtUtc,
         }),
@@ -125,7 +134,13 @@ describe('UserLeaveModal', () => {
       endAtUtc: '2026-06-02T04:00:00Z',
       recurrenceRule: 'FREQ=WEEKLY;COUNT=4',
     };
-    const exception = { ...entry, locationId: 8, allDay: true, leaveDate: '2026-06-15' };
+    const exception = {
+      ...entry,
+      locationId: 8,
+      timeZoneId: 'America/Edmonton',
+      allDay: true,
+      leaveDate: '2026-06-15',
+    };
     let saved: unknown;
     server.use(
       http.get('*/api/scheduling/leave/series/77', () => HttpResponse.json(series)),
@@ -139,7 +154,6 @@ describe('UserLeaveModal', () => {
     await vi.waitFor(() =>
       expect(form.props('modelValue')).toMatchObject({
         date: '2026-06-01',
-        locationId: series.locationId,
         allDay: false,
         startTime: '19:00',
         endTime: '21:00',
@@ -168,7 +182,28 @@ describe('UserLeaveModal', () => {
     wrapper.unmount();
   });
 
-  it.each([3, null])('creates leave with the home or manually selected location (home: %s)', async (homeLocationId) => {
+  it.each([
+    {
+      location: 'the employee home location',
+      homeLocationId: 3,
+      request: {
+        locationId: 3,
+        timeZoneId: 'America/Vancouver',
+        startAtUtc: '2026-06-10T16:00:00Z',
+        endAtUtc: '2026-06-11T00:00:00Z',
+      },
+    },
+    {
+      location: 'the global location when the employee has no home location',
+      homeLocationId: null,
+      request: {
+        locationId: 9,
+        timeZoneId: 'America/Toronto',
+        startAtUtc: '2026-06-10T13:00:00Z',
+        endAtUtc: '2026-06-10T21:00:00Z',
+      },
+    },
+  ])('creates leave at $location', async ({ homeLocationId, request: expectedRequest }) => {
     let saved: unknown;
     let requestedEntry = false;
     let requestedSeries = false;
@@ -192,28 +227,15 @@ describe('UserLeaveModal', () => {
     expect(requestedSeries).toBe(false);
     const form = wrapper.getComponent(LeaveFormStub);
     const modelValue = form.props('modelValue') as LeaveFormData;
-    expect(modelValue.locationId).toBe(homeLocationId);
     expect(modelValue.startTime).toBe('09:00');
     expect(modelValue.endTime).toBe('17:00');
-    form.vm.$emit('update:modelValue', {
-      ...modelValue,
-      locationId: homeLocationId ?? 8,
-      date: '2026-06-10',
-      leaveType: 9,
-    });
+    form.vm.$emit('update:modelValue', { ...modelValue, date: '2026-06-10', leaveType: 9 });
     await flushPromises();
     await wrapper
       .findAll('button')
       .find((button) => button.text() === 'Save')!
       .trigger('click');
-    await vi.waitFor(() =>
-      expect(saved).toMatchObject({
-        locationId: homeLocationId ?? 8,
-        timeZoneId: homeLocationId ? 'America/Vancouver' : 'America/Edmonton',
-        startAtUtc: homeLocationId ? '2026-06-10T16:00:00Z' : '2026-06-10T15:00:00Z',
-        endAtUtc: homeLocationId ? '2026-06-11T00:00:00Z' : '2026-06-10T23:00:00Z',
-      }),
-    );
+    await vi.waitFor(() => expect(saved).toMatchObject(expectedRequest));
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
     wrapper.unmount();
   });

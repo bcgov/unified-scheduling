@@ -245,7 +245,7 @@ const detailRows = computed<ShiftDetailRow[]>(() => [
       selectedRecord.value?.endAtUtc ?? props.event.end,
       {
         allDay: selectedRecord.value?.allDay ?? props.event.allDay,
-        timeZone: resolveSchedulingTimeZoneId(selectedRecord.value?.timeZoneId, timeZoneId.value),
+        timeZone: recordTimeZoneId.value,
       },
     ),
   },
@@ -253,15 +253,9 @@ const detailRows = computed<ShiftDetailRow[]>(() => [
 ]);
 
 const editFormData = ref<LeaveFormData>(buildEditFormData());
-const editTimeZoneId = computed(() => {
-  const locationId = editFormData.value.locationId;
-  const recordLocationId = selectedRecord.value ? selectedRecord.value.locationId : props.event.locationId;
-  if (locationId === (recordLocationId ?? null)) return recordTimeZoneId.value;
-  return resolveSchedulingTimeZoneId(locationsStore.entitiesMap[locationId ?? '']?.timezone);
-});
 const editLeaveTypeOptions = computed(() => {
   const date = editFormData.value.date;
-  const zone = editTimeZoneId.value;
+  const zone = recordTimeZoneId.value;
   const dateTime = date ? DateTime.fromISO(date, { zone }) : DateTime.now().setZone(zone);
   return filterLeaveTypeOptionsByDate(dateTime.isValid ? dateTime : DateTime.now(), zone);
 });
@@ -272,7 +266,6 @@ function buildEditFormData(): LeaveFormData {
     const end = parseFormDateTime(selectedSeries.value.endAtUtc ?? '', recordTimeZoneId.value);
     return {
       userIds: selectedSeries.value.userIds,
-      locationId: selectedSeries.value.locationId ?? null,
       leaveType: selectedSeries.value.leaveTypeId,
       date: selectedSeries.value.leaveDate ?? start?.date ?? '',
       allDay: selectedSeries.value.allDay ?? false,
@@ -289,7 +282,6 @@ function buildEditFormData(): LeaveFormData {
     const end = parseFormDateTime(selectedEntry.value.endAtUtc ?? '', recordTimeZoneId.value);
     return {
       userIds: selectedEntry.value.userIds,
-      locationId: selectedEntry.value.locationId ?? null,
       leaveType: selectedEntry.value.leaveTypeId,
       date: selectedEntry.value.leaveDate ?? start?.date ?? '',
       allDay: selectedEntry.value.allDay ?? false,
@@ -306,7 +298,6 @@ function buildEditFormData(): LeaveFormData {
 
   return {
     userIds: resolveCalendarEventUserIds(props.event),
-    locationId: props.event.locationId ?? null,
     leaveType: schedulingMetadata.value?.leaveTypeId ?? null,
     date: schedulingMetadata.value?.leaveDate ?? start?.date ?? '',
     allDay: props.event.allDay ?? false,
@@ -395,7 +386,9 @@ async function handleSave() {
 
   apiError.value = '';
   const built = buildLeaveRequest(editFormData.value, {
-    timeZoneId: editTimeZoneId.value,
+    locationId: (selectedRecord.value ? selectedRecord.value.locationId : props.event.locationId) ?? null,
+    isEditing: true,
+    timeZoneId: recordTimeZoneId.value,
     leaveSeriesId: selectedOpenScope.value === 'event' ? (leaveSeriesId.value ?? null) : null,
     employeeOptions: employeeOptions.value,
   });
@@ -569,7 +562,7 @@ function formatRRuleText(value?: string | null) {
         :employee-options="employeeOptions"
         :loading-employees="isLoadingUsers"
         :leave-type-options="editLeaveTypeOptions"
-        :time-zone-id="editTimeZoneId"
+        :time-zone-id="recordTimeZoneId"
         :show-repeat="selectedOpenScope === 'series'"
         @validation-change="hasEditFormValidationError = $event"
       />
