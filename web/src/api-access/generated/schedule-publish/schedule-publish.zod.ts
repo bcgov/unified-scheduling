@@ -12,8 +12,12 @@ export const PostApiSchedulingPublishPreviewBody = zod.strictObject({
   endDate: zod.iso.date(),
 });
 
+export const postApiSchedulingPublishPreviewResponseWarningsConflictsItemEntryTwoAllDayDefault = false;
+export const postApiSchedulingPublishPreviewResponseWarningsConflictsItemOverlapsTwoAllDayDefault = false;
+export const postApiSchedulingPublishPreviewResponseWarningsRestrictedWarningsItemAuthorizedEventTwoAllDayDefault = false;
 export const postApiSchedulingPublishPreviewResponseBlockersConflictsItemEntryTwoAllDayDefault = false;
 export const postApiSchedulingPublishPreviewResponseBlockersConflictsItemOverlapsTwoAllDayDefault = false;
+export const postApiSchedulingPublishPreviewResponseBlockersRestrictedWarningsItemAuthorizedEventTwoAllDayDefault = false;
 
 export const PostApiSchedulingPublishPreviewResponse = zod.object({
   scope: zod.object({
@@ -50,6 +54,89 @@ export const PostApiSchedulingPublishPreviewResponse = zod.object({
         title: zod.string(),
       }),
     ),
+    conflicts: zod
+      .array(
+        zod.object({
+          id: zod.string(),
+          firstSourceModule: zod.string(),
+          firstEventId: zod.string(),
+          secondSourceModule: zod.string(),
+          secondEventId: zod.string(),
+          resourceId: zod.uuid(),
+          overlapStart: zod.iso.datetime({ offset: true }),
+          overlapEnd: zod.iso.datetime({ offset: true }),
+          title: zod.string().nullish(),
+          entry: zod
+            .union([
+              zod.null(),
+              zod.object({
+                eventId: zod.string(),
+                sourceModule: zod.string(),
+                title: zod.string(),
+                start: zod.iso.datetime({ offset: true }),
+                end: zod.iso.datetime({ offset: true }),
+                sourceEntityId: zod.int().nullable(),
+                timeZoneId: zod.string().nullable(),
+                canonicalEventId: zod.string().nullish(),
+                allDay: zod
+                  .boolean()
+                  .default(postApiSchedulingPublishPreviewResponseWarningsConflictsItemEntryTwoAllDayDefault),
+              }),
+            ])
+            .optional(),
+          overlaps: zod
+            .union([
+              zod.null(),
+              zod.object({
+                eventId: zod.string(),
+                sourceModule: zod.string(),
+                title: zod.string(),
+                start: zod.iso.datetime({ offset: true }),
+                end: zod.iso.datetime({ offset: true }),
+                sourceEntityId: zod.int().nullable(),
+                timeZoneId: zod.string().nullable(),
+                canonicalEventId: zod.string().nullish(),
+                allDay: zod
+                  .boolean()
+                  .default(postApiSchedulingPublishPreviewResponseWarningsConflictsItemOverlapsTwoAllDayDefault),
+              }),
+            ])
+            .optional(),
+        }),
+      )
+      .optional(),
+    restrictedWarnings: zod
+      .array(
+        zod.object({
+          eventId: zod.string(),
+          sourceModule: zod.string(),
+          resourceId: zod.uuid(),
+          message: zod.string(),
+          authorizedEvent: zod
+            .union([
+              zod.null(),
+              zod.object({
+                eventId: zod.string(),
+                sourceModule: zod.string(),
+                title: zod.string(),
+                start: zod.iso.datetime({ offset: true }),
+                end: zod.iso.datetime({ offset: true }),
+                sourceEntityId: zod.int().nullable(),
+                timeZoneId: zod.string().nullable(),
+                canonicalEventId: zod.string().nullish(),
+                allDay: zod
+                  .boolean()
+                  .default(
+                    postApiSchedulingPublishPreviewResponseWarningsRestrictedWarningsItemAuthorizedEventTwoAllDayDefault,
+                  ),
+              }),
+            ])
+            .optional(),
+        }),
+      )
+      .optional(),
+    hasRestrictedConflicts: zod.boolean().optional(),
+    hasUnattributedRestrictedConflicts: zod.boolean().optional(),
   }),
   blockers: zod.object({
     conflicts: zod.array(
@@ -139,6 +226,26 @@ export const PostApiSchedulingPublishPreviewResponse = zod.object({
           sourceModule: zod.string(),
           resourceId: zod.uuid(),
           message: zod.string(),
+          authorizedEvent: zod
+            .union([
+              zod.null(),
+              zod.object({
+                eventId: zod.string(),
+                sourceModule: zod.string(),
+                title: zod.string(),
+                start: zod.iso.datetime({ offset: true }),
+                end: zod.iso.datetime({ offset: true }),
+                sourceEntityId: zod.int().nullable(),
+                timeZoneId: zod.string().nullable(),
+                canonicalEventId: zod.string().nullish(),
+                allDay: zod
+                  .boolean()
+                  .default(
+                    postApiSchedulingPublishPreviewResponseBlockersRestrictedWarningsItemAuthorizedEventTwoAllDayDefault,
+                  ),
+              }),
+            ])
+            .optional(),
         }),
       )
       .optional(),

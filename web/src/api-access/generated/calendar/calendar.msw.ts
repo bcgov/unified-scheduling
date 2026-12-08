@@ -16,7 +16,58 @@ import {
   CalendarEventType,
   CalendarEventTypeCode,
 } from '../models';
-import type { CalendarConflictAcknowledgement, CalendarDataRequest, CalendarDataResponse } from '../models';
+import type {
+  CalendarConflictAcknowledgement,
+  CalendarConflictEventResponse,
+  CalendarDataRequest,
+  CalendarDataResponse,
+} from '../models';
+
+export const getPostApiCalendarEventsResponseCalendarConflictEventResponseMock = (
+  overrideResponse: Partial<CalendarConflictEventResponse> = {},
+): CalendarConflictEventResponse => ({
+  eventId: faker.string.alpha({
+    length: {
+      min: 10,
+      max: 20,
+    },
+  }),
+  sourceModule: faker.string.alpha({
+    length: {
+      min: 10,
+      max: 20,
+    },
+  }),
+  title: faker.string.alpha({
+    length: {
+      min: 10,
+      max: 20,
+    },
+  }),
+  start: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  end: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceEntityId: faker.helpers.arrayElement([faker.number.int(), null]),
+  timeZoneId: faker.helpers.arrayElement([
+    faker.string.alpha({
+      length: {
+        min: 10,
+        max: 20,
+      },
+    }),
+    null,
+  ]),
+  canonicalEventId: faker.helpers.arrayElement([
+    faker.string.alpha({
+      length: {
+        min: 10,
+        max: 20,
+      },
+    }),
+    null,
+  ]),
+  allDay: faker.datatype.boolean(),
+  ...overrideResponse,
+});
 
 export const getPostApiCalendarEventsResponseMock = (
   overrideResponse: Partial<Extract<CalendarDataResponse, object>> = {},
@@ -124,6 +175,10 @@ export const getPostApiCalendarEventsResponseMock = (
           sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
           resourceId: faker.string.uuid(),
           message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          authorizedEvent: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiCalendarEventsResponseCalendarConflictEventResponseMock() },
+          ]),
         })),
         undefined,
       ]),
@@ -232,6 +287,10 @@ export const getPostApiCalendarEventsResponseMock = (
           sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
           resourceId: faker.string.uuid(),
           message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          authorizedEvent: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiCalendarEventsResponseCalendarConflictEventResponseMock() },
+          ]),
         })),
         undefined,
       ]),
@@ -340,6 +399,10 @@ export const getPostApiCalendarEventsResponseMock = (
           sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
           resourceId: faker.string.uuid(),
           message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          authorizedEvent: faker.helpers.arrayElement([
+            null,
+            { ...getPostApiCalendarEventsResponseCalendarConflictEventResponseMock() },
+          ]),
         })),
         undefined,
       ]),
