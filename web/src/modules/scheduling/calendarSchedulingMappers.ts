@@ -214,12 +214,12 @@ export function buildCalendarSchedulingViewModel(
     : resources;
   const cells: CalendarMatrixCell[] = [];
   for (const user of scheduleResources) {
-    const isUnassignedRow = user.id === unassignedScheduleResourceId;
     const userLeave = Array.from(leaveByUser.get(user.id)?.values() ?? [], (event) => ({
       event,
       dayRange: getSchedulingLeaveDayRange(event, timeZone),
     }));
     for (const day of days) {
+      const isUnassignedRow = user.id === unassignedScheduleResourceId;
       const userShiftEvents = isUnassignedRow
         ? shiftEvents.filter((event) => isUnassignedShiftEvent(event) && isEventOnMatrixDate(event, day.date, timeZone))
         : shiftEvents.filter(

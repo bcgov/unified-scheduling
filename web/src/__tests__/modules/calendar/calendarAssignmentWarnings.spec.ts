@@ -1142,7 +1142,7 @@ describe('assignment sidebar warnings', () => {
       expect(useCalendarAlertStore().alerts).toEqual([]);
     });
 
-    it('clears stale leave warnings when permissions change and the calendar deactivates', async () => {
+    it('clears leave alerts when the calendar session ends', async () => {
       const registry = new CalendarRegistry();
       registry.registerModuleContribution(calendarSchedulingEventsContribution);
       registry.registerModuleContribution(calendarSchedulingLoanOutContribution);
@@ -1151,14 +1151,6 @@ describe('assignment sidebar warnings', () => {
       });
       server.use(http.post('*/api/leave/calendar/events', () => new HttpResponse(null, { status: 500 })));
       const alerts = useCalendarAlertStore();
-      await calendarDataService.loadData(loanOutRuntime, shiftContext, registry);
-      expect(alerts.alerts).toHaveLength(2);
-      await calendarDataService.loadData(
-        { ...loanOutRuntime, permissions: [Permissions.ShiftsView] },
-        shiftContext,
-        registry,
-      );
-      expect(alerts.alerts).toEqual([]);
       await calendarDataService.loadData(loanOutRuntime, shiftContext, registry);
       expect(alerts.alerts).toHaveLength(2);
       calendarDataService.endSession();

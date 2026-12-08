@@ -1,4 +1,4 @@
-import type { LoanOutCalendarUser } from '@/api-access/generated/models';
+import type { LoanOutCalendarUser, SchedulingCalendarEventResponse } from '@/api-access/generated/models';
 import type { CalendarModuleContribution } from '@/modules/calendar/registry/calendarRegistryTypes';
 import { useLoanOutSchedulingUsers } from '@/modules/loanout/api/loanOutApi';
 import { useCalendarAlertStore, type CalendarAlert } from '@/modules/calendar/calendarAlertStore';
@@ -6,10 +6,10 @@ import { DateTime } from 'luxon';
 import type { LeaveCalendarEvent } from '@/modules/leave/api/leaveApi';
 import {
   mapLeaveCalendarOccurrence,
+  mapSchedulingCalendarEvent,
   type CalendarSchedulingEventsData,
   type CalendarSchedulingUserResource,
 } from './calendarSchedulingEventsContribution';
-import type { CalendarSchedulingEvent } from '../calendarSchedulingData';
 import { formatUserName } from '@/utils/user';
 import { canViewLoanOut } from '../calendarSchedulingPermissions';
 import {
@@ -67,17 +67,23 @@ export const calendarSchedulingLoanOutContribution: CalendarModuleContribution =
     } else {
       useCalendarAlertStore().clearAlert(borrowedLeaveAlert.id);
     }
+    const rangeStart = DateTime.fromISO(context.startDate, { zone: timeZone }).toUTC().toISO();
+    const rangeEnd = DateTime.fromISO(context.endDate, { zone: timeZone }).toUTC().toISO();
+    const projectedLeave =
+      !isMatrix && rangeStart && rangeEnd ? projectLoanOutLeave(leave, resources, rangeStart, rangeEnd) : [];
     return {
       moduleId: 'loanout',
       contributionId: schedulingLoanOutContributionId,
-      events: isMatrix
-        ? []
-        : projectLoanOutLeave(
-            leave,
-            resources,
-            DateTime.fromISO(context.startDate, { zone: timeZone }).toMillis(),
-            DateTime.fromISO(context.endDate, { zone: timeZone }).toMillis(),
-          ),
+      events: projectedLeave.map((event) => {
+        const mapped = mapSchedulingCalendarEvent(event);
+        return {
+          ...mapped,
+          // Keep the clipped loan-out window even when the source leave is all day.
+          start: event.start,
+          end: event.end ?? undefined,
+          isReadOnly: true,
+        };
+      }),
       resources,
       data: {
         leaveEvents: isMatrix ? leave.map(mapLeaveCalendarOccurrence) : [],
@@ -149,13 +155,13 @@ function validateLoanOutMetaData(user: LoanOutCalendarUser) {
 }
 
 // Project the same leave identity into the applicable location windows; never copy database records.
-function projectLoanOutLeave(
+export function projectLoanOutLeave(
   events: LeaveCalendarEvent[],
   borrowed: CalendarSchedulingUserResource[],
-  rangeStart: number,
-  rangeEnd: number,
-): CalendarSchedulingEvent[] {
-  const result: CalendarSchedulingEvent[] = [];
+  rangeStart: string,
+  rangeEnd: string,
+): SchedulingCalendarEventResponse[] {
+  const result: SchedulingCalendarEventResponse[] = [];
   for (const event of events) {
     const projections = new Map<string, { start: number; end: number; users: string[] }>();
     for (const userId of event.userIds ?? []) {
@@ -163,8 +169,8 @@ function projectLoanOutLeave(
       const overlaps = windows
         .flatMap((window) => {
           if (!window.startAtUtc || !window.endAtUtc) return [];
-          const start = Math.max(Date.parse(event.start), Date.parse(window.startAtUtc), rangeStart);
-          const end = Math.min(Date.parse(event.end ?? event.start), Date.parse(window.endAtUtc), rangeEnd);
+          const start = Math.max(Date.parse(event.start), Date.parse(window.startAtUtc), Date.parse(rangeStart));
+          const end = Math.min(Date.parse(event.end ?? event.start), Date.parse(window.endAtUtc), Date.parse(rangeEnd));
           return end > start ? [{ start, end }] : [];
         })
         .sort((a, b) => a.start - b.start);
@@ -182,14 +188,14 @@ function projectLoanOutLeave(
       }
     }
     for (const [key, projection] of projections) {
-      const mapped = mapLeaveCalendarOccurrence({
+      result.push({
         ...event,
         id: `${event.id}.location.${key}`,
         start: new Date(projection.start).toISOString(),
         end: new Date(projection.end).toISOString(),
         userIds: projection.users,
+        resourceIds: projection.users,
       });
-      result.push({ ...mapped, isReadOnly: true });
     }
   }
   return result;
