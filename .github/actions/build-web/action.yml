@@ -24,12 +24,13 @@ runs:
       working-directory: ${{ inputs.working_directory }}
 
     - name: Lint check
-      run: npm run lint
+      run: npm run lint:check
       shell: bash
       working-directory: ${{ inputs.working_directory }}
       continue-on-error: false
 
-    - run: npm run prettier:check
+    - name: Prettier check
+      run: npm run prettier:check
       shell: bash
       working-directory: ${{ inputs.working_directory }}
 
