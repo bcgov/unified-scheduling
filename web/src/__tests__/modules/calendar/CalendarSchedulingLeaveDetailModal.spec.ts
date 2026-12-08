@@ -159,23 +159,26 @@ describe('CalendarSchedulingLeaveDetailModal', () => {
     { locationId: 8, statusTypeCode: 'Draft', tabs: ['details'] },
     { locationId: 3, statusTypeCode: 'Draft', tabs: ['details', 'edit', 'delete'] },
     { locationId: 3, statusTypeCode: 'Active', tabs: ['details', 'edit'] },
-  ])('uses the stored location and $statusTypeCode status to restrict edits', async ({ locationId, statusTypeCode, tabs }) => {
-    server.use(http.get('*/api/scheduling/leave/entries/42', () => HttpResponse.json({ ...entry, statusTypeCode })));
-    const wrapper = await mountModal(createLeaveEvent(), [Permissions.LeaveEdit, Permissions.LeaveDelete]);
-    useLocationsStore().setSelectedLocationId(locationId);
-    const vm = wrapper.vm as unknown as {
-      selectedOpenScope: 'event' | null;
-      selectedEntry: unknown;
-      visibleTabs: { id: string }[];
-    };
-    try {
-      vm.selectedOpenScope = 'event';
-      await vi.waitFor(() => expect(vm.selectedEntry).toBeTruthy());
-      expect(vm.visibleTabs.map((tab) => tab.id)).toEqual(tabs);
-    } finally {
-      wrapper.unmount();
-    }
-  });
+  ])(
+    'uses the stored location and $statusTypeCode status to restrict edits',
+    async ({ locationId, statusTypeCode, tabs }) => {
+      server.use(http.get('*/api/scheduling/leave/entries/42', () => HttpResponse.json({ ...entry, statusTypeCode })));
+      const wrapper = await mountModal(createLeaveEvent(), [Permissions.LeaveEdit, Permissions.LeaveDelete]);
+      useLocationsStore().setSelectedLocationId(locationId);
+      const vm = wrapper.vm as unknown as {
+        selectedOpenScope: 'event' | null;
+        selectedEntry: unknown;
+        visibleTabs: { id: string }[];
+      };
+      try {
+        vm.selectedOpenScope = 'event';
+        await vi.waitFor(() => expect(vm.selectedEntry).toBeTruthy());
+        expect(vm.visibleTabs.map((tab) => tab.id)).toEqual(tabs);
+      } finally {
+        wrapper.unmount();
+      }
+    },
+  );
 
   async function mountEntryEditor(loaded: boolean, endAtUtc: string | null) {
     const event = createLeaveEvent();

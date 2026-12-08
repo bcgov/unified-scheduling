@@ -52,57 +52,62 @@ describe('location-independent scheduling headers', () => {
     locationId: 3,
   };
 
-  it.each(['interactive', 'print'] as const)('deduplicates group leave and filters lifecycle in %s', (presentationMode) => {
-    useUsersStore().allUsers = [home, borrowed];
-    const active = mapLeaveCalendarOccurrence(leave);
-    const events = [
-      active,
-      { ...active, id: 'draft', statusTypeCode: 'Draft', metadata: { userIds: leave.userIds } },
-      { ...active, id: 'cancelled', statusTypeCode: 'Cancelled', metadata: { userIds: leave.userIds } },
-      { ...active, id: 'cancelled-at', cancelledAt: leave.start, metadata: { userIds: leave.userIds } },
-    ];
-    const response: CalendarDataResponse = {
-      contributions: {
-        'scheduling.events': {
-          moduleId: 'scheduling',
-          contributionId: 'scheduling.events',
-          events: [],
-          resources: [mapUserToCalendarSchedulingResource(home, [])],
-          data: {
-            leaveEvents: events.map((event) => ({ ...event, metadata: { ...event.metadata, userIds: [home.id] } })),
+  it.each(['interactive', 'print'] as const)(
+    'deduplicates group leave and filters lifecycle in %s',
+    (presentationMode) => {
+      useUsersStore().allUsers = [home, borrowed];
+      const active = mapLeaveCalendarOccurrence(leave);
+      const events = [
+        active,
+        { ...active, id: 'draft', statusTypeCode: 'Draft', metadata: { userIds: leave.userIds } },
+        { ...active, id: 'cancelled', statusTypeCode: 'Cancelled', metadata: { userIds: leave.userIds } },
+        { ...active, id: 'cancelled-at', cancelledAt: leave.start, metadata: { userIds: leave.userIds } },
+      ];
+      const response: CalendarDataResponse = {
+        contributions: {
+          'scheduling.events': {
+            moduleId: 'scheduling',
+            contributionId: 'scheduling.events',
+            events: [],
+            resources: [mapUserToCalendarSchedulingResource(home, [])],
+            data: {
+              leaveEvents: events.map((event) => ({ ...event, metadata: { ...event.metadata, userIds: [home.id] } })),
+            },
+          },
+          'scheduling.loanout': {
+            moduleId: 'loanout',
+            contributionId: 'scheduling.loanout',
+            events: [],
+            resources: [
+              {
+                ...mapUserToCalendarSchedulingResource(borrowed, []),
+                sourceModule: 'loanout',
+                loanOutMetaData: [
+                  { startAtUtc: '2025-03-09T17:00:00Z', endAtUtc: leave.start },
+                  { startAtUtc: leave.end, endAtUtc: '2025-03-09T22:00:00Z' },
+                ],
+              },
+            ],
+            data: { leaveEvents: events },
           },
         },
-        'scheduling.loanout': {
-          moduleId: 'loanout',
-          contributionId: 'scheduling.loanout',
-          events: [],
-          resources: [
-            {
-              ...mapUserToCalendarSchedulingResource(borrowed, []),
-              sourceModule: 'loanout',
-              loanOutMetaData: [
-                { startAtUtc: '2025-03-09T17:00:00Z', endAtUtc: leave.start },
-                { startAtUtc: leave.end, endAtUtc: '2025-03-09T22:00:00Z' },
-              ],
-            },
-          ],
-          data: { leaveEvents: events },
-        },
-      },
-    };
-    const model = buildCalendarSchedulingViewModel(response, query, 'week', true, {
-      featureFlags: { Leave: { enabled: true }, LoanOut: { enabled: true } },
-      permissions: [Permissions.LeaveView, Permissions.LoanOutView],
-      presentationMode,
-    });
-    for (const employee of [home, borrowed]) {
-      const headers = model.cells.find((cell) => cell.resourceId === employee.id && cell.date === '2025-03-09')?.headers;
-      expect(headers?.map((header) => header.id)).toEqual(
-        presentationMode === 'print' ? [active.id] : [active.id, 'draft'],
-      );
-      expect(headers?.[0]?.payload).toMatchObject({ id: active.id, start: leave.start, end: leave.end });
-    }
-  });
+      };
+      const model = buildCalendarSchedulingViewModel(response, query, 'week', true, {
+        featureFlags: { Leave: { enabled: true }, LoanOut: { enabled: true } },
+        permissions: [Permissions.LeaveView, Permissions.LoanOutView],
+        presentationMode,
+      });
+      for (const employee of [home, borrowed]) {
+        const headers = model.cells.find(
+          (cell) => cell.resourceId === employee.id && cell.date === '2025-03-09',
+        )?.headers;
+        expect(headers?.map((header) => header.id)).toEqual(
+          presentationMode === 'print' ? [active.id] : [active.id, 'draft'],
+        );
+        expect(headers?.[0]?.payload).toMatchObject({ id: active.id, start: leave.start, end: leave.end });
+      }
+    },
+  );
 
   it('keeps all-day dates and timed boundaries across DST', () => {
     useUsersStore().allUsers = [home];
