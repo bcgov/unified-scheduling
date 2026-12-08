@@ -86,6 +86,20 @@ updates:
     groups:
       nuget-minor-patch:
         update-types: ["minor", "patch"]
+    # Remain on .NET 10 LTS until an intentional framework upgrade.
+    ignore:
+      - dependency-name: "Microsoft.AspNetCore.*"
+        versions: ["[11.0.0,)"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        versions: ["[11.0.0,)"]
+      - dependency-name: "Microsoft.Extensions.*"
+        versions: ["[11.0.0,)"]
+      - dependency-name: "System.*"
+        versions: ["[11.0.0,)"]
+      - dependency-name: "Npgsql*"
+        versions: ["[11.0.0,)"]
+      - dependency-name: "FlexLabs.EntityFrameworkCore.Upsert"
+        versions: ["[11.0.0,)"]
     # Caps total open version-update PRs for this ecosystem (grouped and individual alike)
     open-pull-requests-limit: 10
 
