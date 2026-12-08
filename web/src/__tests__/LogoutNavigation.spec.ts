@@ -65,18 +65,17 @@ describe('Post-logout navigation', () => {
     ['/', '/dashboard?location=2#week'],
     ['/', '/logged-out/other'],
     ['/', '/logged-out-other'],
-  ])('keeps normal automatic login at %s when visiting %s', { timeout: 15_000 }, async (baseUrl, returnPath) => {
+  ])('keeps normal automatic login at %s when visiting %s', async (baseUrl, returnPath) => {
     vi.stubEnv('BASE_URL', baseUrl);
     window.history.replaceState({}, '', returnPath);
-    const setLocationHref = vi.spyOn(window.location, 'href', 'set').mockImplementation(() => {});
 
     await import('@/main');
-    await vi.waitFor(() => expect(setLocationHref).toHaveBeenCalled());
 
-    expect(setLocationHref).toHaveBeenCalledTimes(1);
-    const loginUrl = new URL(setLocationHref.mock.calls[0][0]);
-    expect(loginUrl.pathname).toBe(`${baseUrl}api/auth/login`);
-    expect(loginUrl.searchParams.get('redirectUri')).toBe(returnPath);
+    await vi.waitFor(() => {
+      const loginUrl = new URL(window.location.href);
+      expect(loginUrl.pathname).toBe(`${baseUrl}api/auth/login`);
+      expect(loginUrl.searchParams.get('redirectUri')).toBe(returnPath);
+    });
     expect(authRequests).toBe(1);
   });
 

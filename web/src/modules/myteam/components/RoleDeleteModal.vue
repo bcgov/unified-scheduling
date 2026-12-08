@@ -243,7 +243,8 @@ const handleConfirmDelete = async () => {
 
       <template v-else-if="!assignedRoleUsersError">
         <p>
-          Are you sure you want to delete the role <strong>{{ role.name }}</strong>?
+          Are you sure you want to delete the role <strong>{{ role.name }}</strong
+          >?
         </p>
         <p class="warning-text">This action cannot be undone.</p>
       </template>

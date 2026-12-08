@@ -93,7 +93,8 @@ const handleExpire = async () => {
     </template>
 
     <p class="expire-message">
-      Are you sure you want to expire the role assignment <strong>{{ roleName }}</strong>?
+      Are you sure you want to expire the role assignment <strong>{{ roleName }}</strong
+      >?
     </p>
 
     <UaSelect

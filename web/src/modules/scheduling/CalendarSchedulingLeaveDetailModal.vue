@@ -245,7 +245,7 @@ const detailRows = computed<ShiftDetailRow[]>(() => [
       selectedRecord.value?.endAtUtc ?? props.event.end,
       {
         allDay: selectedRecord.value?.allDay ?? props.event.allDay,
-        timeZone: recordTimeZoneId.value,
+        timeZone: resolveSchedulingTimeZoneId(selectedRecord.value?.timeZoneId, timeZoneId.value),
       },
     ),
   },

@@ -102,12 +102,18 @@ export const calendarSchedulingEventsContribution: CalendarModuleContribution = 
       loadSchedulingResourceData(context, runtimeContext, options?.signal),
     ]);
 
+    const events = (data.events ?? []).filter(
+      (event) => runtimeContext?.presentationMode !== 'print' || isSchedulingPublished(event.statusTypeCode),
+    );
     const resourceUsers = filterResourceUsers(resourceData.users, userIds);
-    const events = data.events ?? [];
-    const timeZone = resolveSchedulingTimeZoneFromFilters(context.filters);
-    const mapEvent = (event: SchedulingCalendarEventResponse) =>
-      mapSchedulingCalendarEvent(event, resourceData.getUserById, timeZone);
-    const isPrint = runtimeContext?.presentationMode === 'print';
+
+    const mappedEvents = events.map((event) =>
+      mapSchedulingCalendarEvent(
+        event,
+        resourceData.getUserById,
+        resolveSchedulingTimeZoneFromFilters(context.filters),
+      ),
+    );
     options?.signal?.throwIfAborted();
     let leaveEvents: CalendarSchedulingEvent[] = [];
     if (isSchedulingMatrixView(context.activeViewId)) {
@@ -122,12 +128,11 @@ export const calendarSchedulingEventsContribution: CalendarModuleContribution = 
     } else {
       useCalendarAlertStore().clearAlert(schedulingLeaveAlert.id);
     }
-    options?.signal?.throwIfAborted();
 
     return {
       moduleId: CalendarModuleId.Scheduling,
       contributionId: CalendarContributionId.SchedulingEvents,
-      events: (isPrint ? events.filter((event) => isSchedulingPublished(event.statusTypeCode)) : events).map(mapEvent),
+      events: mappedEvents,
       resources: resourceUsers.map<CalendarSchedulingUserResource>((user) =>
         mapUserToCalendarSchedulingResource(user, resourceData.actingPositionsByUserId.get(user.id) ?? []),
       ),

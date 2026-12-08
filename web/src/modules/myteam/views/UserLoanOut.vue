@@ -353,7 +353,8 @@ onBeforeUnmount(() => {
     >
       <p>
         Editing this {{ confirmation.scope === 'series' ? 'series' : 'occurrence' }} will also change loan-out for
-        <strong>{{ otherEmployeeNames(confirmation.entry, confirmation.scope) }}</strong>. Do you want to continue?
+        <strong>{{ otherEmployeeNames(confirmation.entry, confirmation.scope) }}</strong
+        >. Do you want to continue?
       </p>
       <template #actions>
         <UaBtn variant="outlined" @click="confirmation = null">Cancel</UaBtn>

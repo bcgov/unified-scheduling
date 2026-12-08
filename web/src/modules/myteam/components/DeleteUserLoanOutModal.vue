@@ -73,11 +73,13 @@ async function handleDelete() {
     </p>
     <p v-else>
       Are you sure you want to delete the loan-out to <strong>{{ loanOutLocationName }}</strong> on
-      <strong>{{ dateLabel }}</strong>?
+      <strong>{{ dateLabel }}</strong
+      >?
     </p>
     <p v-if="otherEmployeeNames">
       This will also remove {{ scope === 'series' ? 'the series' : 'this occurrence' }} for
-      <strong>{{ otherEmployeeNames }}</strong>.
+      <strong>{{ otherEmployeeNames }}</strong
+      >.
     </p>
     <template #actions>
       <UaBtn variant="outlined" :disabled="isDeleting" @click="emit('close')">Cancel</UaBtn>

@@ -215,19 +215,11 @@ export function buildCalendarSchedulingViewModel(
   const cells: CalendarMatrixCell[] = [];
   for (const user of scheduleResources) {
     const isUnassignedRow = user.id === unassignedScheduleResourceId;
-    const userLeave = [...(leaveByUser.get(user.id)?.values() ?? [])]
-      .sort((left, right) => left.start.localeCompare(right.start) || left.title.localeCompare(right.title))
-      .map((event) => ({ event, dayRange: getSchedulingLeaveDayRange(event, timeZone) }));
+    const userLeave = Array.from(leaveByUser.get(user.id)?.values() ?? [], (event) => ({
+      event,
+      dayRange: getSchedulingLeaveDayRange(event, timeZone),
+    }));
     for (const day of days) {
-      const isLoanOutDay = isLoanedOutOnDate(user.loanOutMetaData, day.date, timeZone);
-      const isAtLocation = locationUserIdsByDate.get(day.date)?.has(user.id) ?? false;
-      const isUnavailable = !isUnassignedRow && !isAtLocation && !isLoanOutDay;
-      const canShowLeave = !isUnassignedRow && !isUnavailable;
-      const userLeaveHeaders = canShowLeave
-        ? userLeave
-            .filter(({ dayRange }) => isIntervalOnMatrixDate(dayRange, day.date, timeZone))
-            .map(({ event }) => buildLeaveCellHeader(event, timeZone))
-        : [];
       const userShiftEvents = isUnassignedRow
         ? shiftEvents.filter((event) => isUnassignedShiftEvent(event) && isEventOnMatrixDate(event, day.date, timeZone))
         : shiftEvents.filter(
@@ -247,6 +239,14 @@ export function buildCalendarSchedulingViewModel(
         : loanOutEvents.filter(
             (event) => event.metadata.userIds?.includes(user.id) && isEventOnMatrixDate(event, day.date, timeZone),
           );
+      const userResource = userResourcesById.get(user.id);
+      const isLoanOutDay = isLoanedOutOnDate(userResource?.loanOutMetaData, day.date, timeZone);
+      const isAtLocation = locationUserIdsByDate.get(day.date)?.has(user.id) ?? false;
+      const isUnavailable = !isUnassignedRow && !isAtLocation && !isLoanOutDay;
+      const userLeaveEvents =
+        isUnassignedRow || isUnavailable
+          ? []
+          : userLeave.filter(({ dayRange }) => isIntervalOnMatrixDate(dayRange, day.date, timeZone));
       const userTrainingEvents =
         isUnassignedRow || isUnavailable
           ? []
@@ -274,7 +274,7 @@ export function buildCalendarSchedulingViewModel(
                   actionId: CalendarActionId.EventDetail,
                   payload: event,
                 }))),
-          ...userLeaveHeaders,
+          ...userLeaveEvents.map(({ event }) => buildLeaveCellHeader(event, timeZone)),
           ...userLoanOutEvents.map((event) => buildLeaveCellHeader(event, timeZone)),
           ...userTrainingEvents.map<CalendarMatrixCellHeader>((event) => {
             const currentEventId = { sourceModule: event.sourceModule, eventId: event.id };

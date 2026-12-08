@@ -26,8 +26,12 @@ export async function loadSchedulingLeaveOccurrences(
   signal?.throwIfAborted();
   const alerts = useCalendarAlertStore();
   const userIds = new Set(employees.map((employee) => employee.id));
-  // Leave retrieval requires the module to be configured. canViewLeave alone defaults an absent flag to enabled.
-  if (!userIds.size || context.locationId == null || !runtime?.featureFlags.Leave || !canViewLeave(runtime)) {
+  if (
+    !userIds.size ||
+    context.locationId == null ||
+    runtime?.featureFlags.Leave?.enabled !== true ||
+    !canViewLeave(runtime)
+  ) {
     alerts.clearAlert(alert.id);
     return [];
   }

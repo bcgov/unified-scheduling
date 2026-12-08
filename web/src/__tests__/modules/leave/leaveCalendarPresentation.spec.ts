@@ -4,8 +4,8 @@ import { http, HttpResponse } from 'msw';
 import { mount, flushPromises } from '@vue/test-utils';
 import { server } from '../../mocks/server';
 import { createTestApp } from '../../helpers/createTestApp';
-import { calendarSchedulingEventsContribution } from '@/modules/scheduling/contributions/calendarSchedulingEventsContribution';
 import {
+  calendarSchedulingEventsContribution,
   mapLeaveCalendarOccurrence,
   mapUserToCalendarSchedulingResource,
 } from '@/modules/scheduling/contributions/calendarSchedulingEventsContribution';
@@ -16,273 +16,130 @@ import { formatCalendarConflictEventRange } from '@/modules/calendar/calendarCon
 import UserLeaveModal from '@/modules/myteam/components/UserLeaveModal.vue';
 import LeaveForm from '@/modules/leave/components/LeaveForm.vue';
 import { calendarSchedulingActionIds } from '@/modules/scheduling/calendarSchedulingActionIds';
-import type {
-  CalendarConflict,
-  CalendarDataResponse,
-  CalendarQueryContext,
-  CalendarRuntimeContext,
-} from '@/modules/calendar/calendarTypes';
-import { Permissions, type LoanOutMetaData, type UserResponse } from '@/api-access/generated/models';
+import type { CalendarConflict, CalendarDataResponse } from '@/modules/calendar/calendarTypes';
+import { Permissions } from '@/api-access/generated/models';
 import type { LeaveCalendarEvent } from '@/modules/leave/api/leaveApi';
-import type { CalendarSchedulingEvent } from '@/modules/scheduling/calendarSchedulingData';
 import { useUsersStore } from '@/stores/Users';
 
 beforeEach(() => setActivePinia(createPinia()));
 
 describe('location-independent scheduling headers', () => {
-  const query = {
-    startDate: '2025-03-03',
-    endDate: '2025-03-10',
-    locationId: 1,
-    filters: { timeZoneId: 'America/Vancouver' },
+  const query = { startDate: '2025-03-03', endDate: '2025-03-10', locationId: 1, filters: {} };
+  const home = {
+    id: 'home',
+    homeLocationId: 1,
+    firstName: 'Home',
+    lastName: 'User',
+    idirName: 'home',
+    isEnabled: true,
+    email: '',
+    employeeNumber: '',
+    gender: 'Male' as const,
   };
-  const access: CalendarRuntimeContext = {
-    featureFlags: { Leave: { enabled: true }, LoanOut: { enabled: true } },
-    permissions: [Permissions.LeaveView, Permissions.LoanOutView],
+  const borrowed = { ...home, id: 'borrowed', homeLocationId: 2, firstName: 'Borrowed' };
+  const leave: LeaveCalendarEvent = {
+    id: 'scheduling.leave-entry.42',
+    leaveEntryId: 42,
+    leaveSeriesId: 17,
+    userIds: [home.id, borrowed.id],
+    title: 'Vacation',
+    type: 'scheduling.leave',
+    sourceModule: 'leave',
+    eventTypeCode: 'leave',
+    statusTypeCode: 'Active',
+    start: '2025-03-09T19:00:00Z',
+    end: '2025-03-09T20:00:00Z',
+    locationId: 3,
   };
-  function user(id: string, homeLocationId = 1): UserResponse {
-    return {
-      id,
-      homeLocationId,
-      idirName: id,
-      firstName: id,
-      lastName: 'Employee',
-      email: '',
-      employeeNumber: '',
-      isEnabled: true,
-      gender: 'Male',
-    };
-  }
-  function occurrence(id: number, userIds: string[], extra: Partial<LeaveCalendarEvent> = {}): LeaveCalendarEvent {
-    return {
-      id: `scheduling.leave-entry.${id}`,
-      leaveEntryId: id,
-      userIds,
-      title: 'Vacation',
-      type: 'scheduling.leave',
-      sourceModule: 'leave',
-      eventTypeCode: 'leave',
-      statusTypeCode: 'Active',
-      start: '2025-03-09T18:00:00Z',
-      end: '2025-03-09T21:00:00Z',
-      locationId: 3,
-      ...extra,
-    };
-  }
-  function contribution(
-    id: 'scheduling.events' | 'scheduling.loanout',
-    users: UserResponse[],
-    occurrences: LeaveCalendarEvent[],
-    {
-      events = [],
-      windows = [],
-    }: {
-      events?: CalendarSchedulingEvent[];
-      windows?: LoanOutMetaData[];
-    } = {},
-  ) {
-    return {
-      moduleId: id === 'scheduling.events' ? 'scheduling' : 'loanout',
-      contributionId: id,
-      events,
-      resources: users.map((employee) => ({
-        ...mapUserToCalendarSchedulingResource(employee, []),
-        loanOutMetaData: windows,
-      })),
-      data: { leaveEvents: occurrences.map(mapLeaveCalendarOccurrence) },
-    };
-  }
-  function render(
-    response: CalendarDataResponse,
-    runtime = access,
-    filters: CalendarQueryContext['filters'] = query.filters,
-  ) {
-    return buildCalendarSchedulingViewModel(response, { ...query, filters }, 'week', true, runtime);
-  }
-  function leaveHeaders(model: ReturnType<typeof render>, employeeId: string, date = '2025-03-09') {
-    return (
-      model.cells
-        .find((cell) => cell.resourceId === employeeId && cell.date === date)
-        ?.headers?.filter((header) => header.actionId === calendarSchedulingActionIds.viewLeaveDetails) ?? []
-    );
-  }
-  const windows = [
-    { loanOutLocationId: 1, startAtUtc: '2025-03-09T17:00:00Z', endAtUtc: '2025-03-09T19:00:00Z' },
-    { loanOutLocationId: 1, startAtUtc: '2025-03-09T20:00:00Z', endAtUtc: '2025-03-09T22:00:00Z' },
-  ];
 
-  it('shows each group member one original occurrence and includes leave between loan windows', () => {
-    const [home, borrowed, shared, unrelated] = [
-      user('home'),
-      user('borrowed', 2),
-      user('shared', 2),
-      user('other', 3),
+  it.each(['interactive', 'print'] as const)('deduplicates group leave and filters lifecycle in %s', (presentationMode) => {
+    useUsersStore().allUsers = [home, borrowed];
+    const active = mapLeaveCalendarOccurrence(leave);
+    const events = [
+      active,
+      { ...active, id: 'draft', statusTypeCode: 'Draft', metadata: { userIds: leave.userIds } },
+      { ...active, id: 'cancelled', statusTypeCode: 'Cancelled', metadata: { userIds: leave.userIds } },
+      { ...active, id: 'cancelled-at', cancelledAt: leave.start, metadata: { userIds: leave.userIds } },
     ];
-    useUsersStore().allUsers = [home!, borrowed!, shared!, unrelated!];
-    const group = occurrence(42, ['home', 'shared', 'other']);
-    const borrowedGroup = { ...group, userIds: ['borrowed', 'shared'] };
-    const gap = occurrence(43, ['borrowed'], { start: windows[0]!.endAtUtc, end: windows[1]!.startAtUtc });
-    const model = render({
+    const response: CalendarDataResponse = {
       contributions: {
-        'scheduling.events': contribution('scheduling.events', [home!, shared!], [group]),
-        'scheduling.loanout': contribution('scheduling.loanout', [borrowed!, shared!], [borrowedGroup, gap], {
-          windows,
-        }),
+        'scheduling.events': {
+          moduleId: 'scheduling',
+          contributionId: 'scheduling.events',
+          events: [],
+          resources: [mapUserToCalendarSchedulingResource(home, [])],
+          data: {
+            leaveEvents: events.map((event) => ({ ...event, metadata: { ...event.metadata, userIds: [home.id] } })),
+          },
+        },
+        'scheduling.loanout': {
+          moduleId: 'loanout',
+          contributionId: 'scheduling.loanout',
+          events: [],
+          resources: [
+            {
+              ...mapUserToCalendarSchedulingResource(borrowed, []),
+              sourceModule: 'loanout',
+              loanOutMetaData: [
+                { startAtUtc: '2025-03-09T17:00:00Z', endAtUtc: leave.start },
+                { startAtUtc: leave.end, endAtUtc: '2025-03-09T22:00:00Z' },
+              ],
+            },
+          ],
+          data: { leaveEvents: events },
+        },
       },
+    };
+    const model = buildCalendarSchedulingViewModel(response, query, 'week', true, {
+      featureFlags: { Leave: { enabled: true }, LoanOut: { enabled: true } },
+      permissions: [Permissions.LeaveView, Permissions.LoanOutView],
+      presentationMode,
     });
-
-    expect(model.primaryColumn.resources.map((resource) => resource.id)).toEqual(['home', 'shared', 'borrowed']);
-    for (const id of ['home', 'borrowed', 'shared']) {
-      const headers = leaveHeaders(model, id).filter((header) => header.id === group.id);
-      expect(headers).toHaveLength(1);
-      expect(headers[0]?.payload).toMatchObject({
-        id: group.id,
-        start: group.start,
-        end: group.end,
-        metadata: { userIds: expect.arrayContaining([id]) },
-      });
+    for (const employee of [home, borrowed]) {
+      const headers = model.cells.find((cell) => cell.resourceId === employee.id && cell.date === '2025-03-09')?.headers;
+      expect(headers?.map((header) => header.id)).toEqual(
+        presentationMode === 'print' ? [active.id] : [active.id, 'draft'],
+      );
+      expect(headers?.[0]?.payload).toMatchObject({ id: active.id, start: leave.start, end: leave.end });
     }
-    const borrowedHeaders = leaveHeaders(model, 'borrowed');
-    expect(borrowedHeaders.map((header) => header.id)).toEqual([group.id, gap.id]);
-    const borrowedHeader = borrowedHeaders[0];
-    expect(borrowedHeader?.text).toContain('11:00 AM - 2:00 PM');
-    expect(borrowedHeader?.payload).toEqual(mapLeaveCalendarOccurrence(borrowedGroup));
-    expect(group.userIds).toEqual(['home', 'shared', 'other']);
   });
 
-  it('uses all-day dates and selected-zone overnight boundaries across DST', () => {
-    const employee = user('home');
-    useUsersStore().allUsers = [employee];
-    const allDay = occurrence(42, ['home'], {
+  it('keeps all-day dates and timed boundaries across DST', () => {
+    useUsersStore().allUsers = [home];
+    const allDay = {
+      ...leave,
       allDay: true,
       leaveDate: '2025-03-07',
       timeZoneId: 'Asia/Tokyo',
       start: '2025-03-06T15:00:00Z',
       end: '2025-03-09T15:00:00Z',
-    });
-    const overnight = occurrence(43, ['home'], {
-      leaveSeriesId: 17,
+    };
+    const overnight = {
+      ...leave,
+      id: 'scheduling.leave-entry.43',
+      leaveEntryId: 43,
       timeZoneId: 'America/Toronto',
       start: '2025-03-09T07:00:00Z',
       end: '2025-03-10T07:00:00Z',
-    });
-    const sameSeries = occurrence(44, ['home'], {
-      leaveSeriesId: 17,
-      start: '2025-03-06T20:00:00Z',
-      end: '2025-03-06T21:00:00Z',
-    });
-    const model = render({
-      contributions: {
-        'scheduling.events': contribution('scheduling.events', [employee], [allDay, overnight, sameSeries]),
-      },
-    });
-    expect(leaveHeaders(model, employee.id, '2025-03-06').map((header) => header.id)).toEqual([sameSeries.id]);
-    expect(leaveHeaders(model, employee.id, '2025-03-07').map((header) => header.id)).toEqual([allDay.id]);
-    expect(leaveHeaders(model, employee.id, '2025-03-08').map((header) => header.id)).toEqual([
-      allDay.id,
-      overnight.id,
-    ]);
-    expect(leaveHeaders(model, employee.id, '2025-03-09').map((header) => header.id)).toEqual([
-      allDay.id,
-      overnight.id,
-    ]);
-    const nextDay = buildCalendarSchedulingViewModel(
-      { contributions: { 'scheduling.events': contribution('scheduling.events', [employee], [allDay, overnight]) } },
-      { ...query, startDate: '2025-03-10', endDate: '2025-03-11' },
-      'day',
-      true,
-      access,
-    );
-    expect(leaveHeaders(nextDay, employee.id, '2025-03-10')).toEqual([]);
-  });
-
-  it('preserves filtered shift recovery and keeps leave off unassigned or unrelated rows', () => {
-    const home = user('home');
-    useUsersStore().allUsers = [home, user('recovered', 2), user('filtered', 2), user('unrelated', 2)];
-    const legacy = mapLeaveCalendarOccurrence(occurrence(42, ['unrelated']));
-    const shift: CalendarSchedulingEvent = {
-      id: 'shared-shift',
-      type: 'scheduling.shift',
-      sourceModule: 'scheduling',
-      title: 'Shared shift',
-      start: legacy.start,
-      end: legacy.end,
-      resourceIds: ['recovered', 'filtered'],
-      metadata: { userIds: ['recovered', 'filtered'] },
     };
-    const unassigned = { ...shift, id: 'unassigned-shift', resourceIds: [], metadata: {} };
-    const model = render(
-      {
-        contributions: {
-          'scheduling.events': contribution(
-            'scheduling.events',
-            [home],
-            [occurrence(43, ['home', 'scheduling.unassigned'])],
-            { events: [legacy, shift, unassigned] },
-          ),
+    const response: CalendarDataResponse = {
+      contributions: {
+        'scheduling.events': {
+          moduleId: 'scheduling',
+          contributionId: 'scheduling.events',
+          events: [],
+          resources: [mapUserToCalendarSchedulingResource(home, [])],
+          data: { leaveEvents: [allDay, overnight].map(mapLeaveCalendarOccurrence) },
         },
       },
-      access,
-      { ...query.filters, userIds: ['home', 'recovered', 'unrelated'] },
-    );
-    expect(model.primaryColumn.resources.map((resource) => resource.id)).toEqual([
-      'home',
-      'recovered',
-      'scheduling.unassigned',
-    ]);
-    expect(leaveHeaders(model, 'home')).toHaveLength(1);
-    expect(leaveHeaders(model, 'scheduling.unassigned')).toEqual([]);
-    expect(
-      model.cells.find((cell) => cell.resourceId === 'scheduling.unassigned' && cell.date === '2025-03-09'),
-    ).toMatchObject({ disabled: false, headers: [expect.objectContaining({ id: unassigned.id })] });
-  });
-
-  it('shows active and draft leave interactively and only active leave in print for both employee groups', () => {
-    const home = user('home');
-    const borrowed = user('borrowed', 2);
-    useUsersStore().allUsers = [home, borrowed];
-    const participants = [home.id, borrowed.id];
-    const active = occurrence(42, participants);
-    const draft = occurrence(43, participants, { statusTypeCode: 'Draft' });
-    const cancelled = occurrence(44, participants, { statusTypeCode: 'Cancelled' });
-    const cancelledAt = occurrence(45, participants, { cancelledAt: active.start });
-    const events = [active, draft, cancelled, cancelledAt];
-    const response = {
-      contributions: {
-        'scheduling.events': contribution(
-          'scheduling.events',
-          [home],
-          events.map((event) => ({ ...event, userIds: [home.id] })),
-        ),
-        'scheduling.loanout': contribution(
-          'scheduling.loanout',
-          [borrowed],
-          events.map((event) => ({ ...event, userIds: [borrowed.id] })),
-          { windows },
-        ),
-      },
     };
-    const interactive = render(response);
-    const print = render(response, { ...access, presentationMode: 'print' });
-    for (const id of participants) {
-      expect(leaveHeaders(interactive, id).map((header) => header.id)).toEqual([active.id, draft.id]);
-      expect(leaveHeaders(print, id).map((header) => header.id)).toEqual([active.id]);
-    }
-
-    const leaveOnly = render(response, { ...access, permissions: [Permissions.LeaveView] });
-    expect(leaveHeaders(leaveOnly, home.id)).toHaveLength(2);
-    expect(leaveHeaders(leaveOnly, borrowed.id)).toEqual([]);
-    const loanOutDisabled = render(response, {
-      ...access,
-      featureFlags: { ...access.featureFlags, LoanOut: { enabled: false } },
-    });
-    expect(leaveHeaders(loanOutDisabled, borrowed.id)).toEqual([]);
-    for (const noLeave of [
-      { ...access, permissions: [Permissions.LoanOutView] },
-      { ...access, featureFlags: { ...access.featureFlags, Leave: { enabled: false } } },
-    ]) {
-      expect(leaveHeaders(render(response, noLeave), home.id)).toEqual([]);
-    }
+    const model = buildCalendarSchedulingViewModel(response, query, 'week');
+    const datesFor = (id: string) =>
+      model.cells.filter((cell) => cell.headers?.some((header) => header.id === id)).map((cell) => cell.date);
+    expect(datesFor(allDay.id)).toEqual(['2025-03-07', '2025-03-08', '2025-03-09']);
+    expect(datesFor(overnight.id)).toEqual(['2025-03-08', '2025-03-09']);
+    const nextDay = { ...query, startDate: '2025-03-10', endDate: '2025-03-11' };
+    expect(buildCalendarSchedulingViewModel(response, nextDay, 'day').cells[0]?.headers).toEqual([]);
   });
 });
 

@@ -17,14 +17,14 @@ import {
   loadSchedulingLeaveOccurrences,
   resolveSchedulingCalendarLocationTimeZone,
 } from '../calendarSchedulingLeave';
-import { isSchedulingCancelled, isSchedulingPublished } from '../schedulingLifecycle';
 
 export const schedulingLoanOutContributionId = 'scheduling.loanout';
 const borrowedLeaveAlert: CalendarAlert = {
   id: 'scheduling.loanout.leave-unavailable',
-  severity: 'error',
-  message: 'Leave for borrowed employees could not be loaded. Refresh to retry.',
-  showInPrint: true,
+  severity: 'warning',
+  source: schedulingLoanOutContributionId,
+  message:
+    'Leave for borrowed employees could not be loaded. Other calendar data is still available. Refresh to retry.',
 };
 
 export const calendarSchedulingLoanOutContribution: CalendarModuleContribution = {
@@ -38,7 +38,6 @@ export const calendarSchedulingLoanOutContribution: CalendarModuleContribution =
   async load(context, options, runtimeContext) {
     runtimeContext ??= options?.runtimeContext;
     const signal = options?.signal;
-    signal?.throwIfAborted();
     const timeZone = resolveSchedulingCalendarLocationTimeZone(context);
     const loanOutUsers = await loadLoanOutUsers(
       {
@@ -56,30 +55,29 @@ export const calendarSchedulingLoanOutContribution: CalendarModuleContribution =
       : loanOutUsers;
     const resources = selectedLoanOutUsers.map(mapLoanOutUserToResource);
     const isMatrix = isSchedulingMatrixView(context.activeViewId);
-    const isDefaultCalendar = context.activeViewId === 'calendar-default';
     let leave: LeaveCalendarEvent[] = [];
-    if ((isMatrix || isDefaultCalendar) && runtimeContext && canViewLoanOut(runtimeContext)) {
-      leave = await loadSchedulingLeaveOccurrences(context, resources, runtimeContext, borrowedLeaveAlert, signal);
+    if (runtimeContext && canViewLoanOut(runtimeContext)) {
+      leave = await loadSchedulingLeaveOccurrences(
+        context,
+        resources,
+        runtimeContext,
+        isMatrix ? { ...borrowedLeaveAlert, severity: 'error', showInPrint: true } : borrowedLeaveAlert,
+        signal,
+      );
     } else {
       useCalendarAlertStore().clearAlert(borrowedLeaveAlert.id);
     }
-    signal?.throwIfAborted();
     return {
       moduleId: 'loanout',
       contributionId: schedulingLoanOutContributionId,
-      events: isDefaultCalendar
-        ? projectDefaultCalendarLeave(
-            leave.filter(
-              (event) =>
-                !event.cancelledAt &&
-                !isSchedulingCancelled(event.statusTypeCode) &&
-                (runtimeContext?.presentationMode !== 'print' || isSchedulingPublished(event.statusTypeCode)),
-            ),
+      events: isMatrix
+        ? []
+        : projectLoanOutLeave(
+            leave,
             resources,
             DateTime.fromISO(context.startDate, { zone: timeZone }).toMillis(),
             DateTime.fromISO(context.endDate, { zone: timeZone }).toMillis(),
-          )
-        : [],
+          ),
       resources,
       data: {
         leaveEvents: isMatrix ? leave.map(mapLeaveCalendarOccurrence) : [],
@@ -150,8 +148,8 @@ function validateLoanOutMetaData(user: LoanOutCalendarUser) {
   });
 }
 
-// FullCalendar still shows clipped loan-out entries alongside location-scoped Scheduling events.
-function projectDefaultCalendarLeave(
+// Project the same leave identity into the applicable location windows; never copy database records.
+function projectLoanOutLeave(
   events: LeaveCalendarEvent[],
   borrowed: CalendarSchedulingUserResource[],
   rangeStart: number,
@@ -160,25 +158,23 @@ function projectDefaultCalendarLeave(
   const result: CalendarSchedulingEvent[] = [];
   for (const event of events) {
     const projections = new Map<string, { start: number; end: number; users: string[] }>();
-    const start = Math.max(Date.parse(event.start), rangeStart);
-    const end = Math.min(Date.parse(event.end ?? event.start), rangeEnd);
     for (const userId of event.userIds ?? []) {
       const windows = borrowed.find((user) => user.id === userId)?.loanOutMetaData ?? [];
       const overlaps = windows
         .flatMap((window) => {
           if (!window.startAtUtc || !window.endAtUtc) return [];
-          const overlapStart = Math.max(start, Date.parse(window.startAtUtc));
-          const overlapEnd = Math.min(end, Date.parse(window.endAtUtc));
-          return overlapEnd > overlapStart ? [{ start: overlapStart, end: overlapEnd }] : [];
+          const start = Math.max(Date.parse(event.start), Date.parse(window.startAtUtc), rangeStart);
+          const end = Math.min(Date.parse(event.end ?? event.start), Date.parse(window.endAtUtc), rangeEnd);
+          return end > start ? [{ start, end }] : [];
         })
-        .sort((left, right) => left.start - right.start);
-      const intervals: typeof overlaps = [];
+        .sort((a, b) => a.start - b.start);
+      const merged: Array<{ start: number; end: number }> = [];
       for (const overlap of overlaps) {
-        const last = intervals.at(-1);
+        const last = merged.at(-1);
         if (last && overlap.start <= last.end) last.end = Math.max(last.end, overlap.end);
-        else intervals.push(overlap);
+        else merged.push({ ...overlap });
       }
-      for (const interval of intervals) {
+      for (const interval of merged) {
         const key = `${interval.start}:${interval.end}`;
         const projection = projections.get(key) ?? { ...interval, users: [] };
         if (!projection.users.includes(userId)) projection.users.push(userId);
@@ -193,14 +189,7 @@ function projectDefaultCalendarLeave(
         end: new Date(projection.end).toISOString(),
         userIds: projection.users,
       });
-      result.push({
-        ...mapped,
-        isReadOnly: true,
-        metadata: {
-          ...mapped.metadata,
-          originalLeaveOccurrence: { id: event.id, start: event.start, end: event.end ?? undefined },
-        },
-      });
+      result.push({ ...mapped, isReadOnly: true });
     }
   }
   return result;
