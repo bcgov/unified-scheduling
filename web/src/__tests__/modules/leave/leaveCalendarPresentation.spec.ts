@@ -8,6 +8,7 @@ import {
   calendarSchedulingEventsContribution,
   mapLeaveCalendarOccurrence,
   mapUserToCalendarSchedulingResource,
+  type CalendarSchedulingUserResource,
 } from '@/modules/scheduling/contributions/calendarSchedulingEventsContribution';
 import { buildCalendarSchedulingViewModel } from '@/modules/scheduling/calendarSchedulingMappers';
 import { buildCalendarDefaultViewModel } from '@/modules/calendar/views/calendarViewModels';
@@ -63,6 +64,14 @@ describe('location-independent scheduling headers', () => {
         { ...active, id: 'cancelled', statusTypeCode: 'Cancelled', metadata: { userIds: leave.userIds } },
         { ...active, id: 'cancelled-at', cancelledAt: leave.start, metadata: { userIds: leave.userIds } },
       ];
+      const borrowedResource: CalendarSchedulingUserResource = {
+        ...mapUserToCalendarSchedulingResource(borrowed, []),
+        sourceModule: 'loanout',
+        loanOutMetaData: [
+          { startAtUtc: '2025-03-09T17:00:00Z', endAtUtc: leave.start },
+          { startAtUtc: leave.end, endAtUtc: '2025-03-09T22:00:00Z' },
+        ],
+      };
       const response: CalendarDataResponse = {
         contributions: {
           'scheduling.events': {
@@ -78,16 +87,7 @@ describe('location-independent scheduling headers', () => {
             moduleId: 'loanout',
             contributionId: 'scheduling.loanout',
             events: [],
-            resources: [
-              {
-                ...mapUserToCalendarSchedulingResource(borrowed, []),
-                sourceModule: 'loanout',
-                loanOutMetaData: [
-                  { startAtUtc: '2025-03-09T17:00:00Z', endAtUtc: leave.start },
-                  { startAtUtc: leave.end, endAtUtc: '2025-03-09T22:00:00Z' },
-                ],
-              },
-            ],
+            resources: [borrowedResource],
             data: { leaveEvents: events },
           },
         },
