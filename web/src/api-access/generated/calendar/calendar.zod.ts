@@ -16,6 +16,7 @@ export const PostApiCalendarEventsBody = zod.strictObject({
 
 export const postApiCalendarEventsResponseConflictsItemEntryAllDayDefault = false;
 export const postApiCalendarEventsResponseConflictsItemOverlapsAllDayDefault = false;
+export const postApiCalendarEventsResponseRestrictedWarningsItemAuthorizedEventTwoAllDayDefault = false;
 
 export const PostApiCalendarEventsResponse = zod.object({
   moduleId: zod.string().optional(),
@@ -119,6 +120,24 @@ export const PostApiCalendarEventsResponse = zod.object({
         sourceModule: zod.string(),
         resourceId: zod.uuid(),
         message: zod.string(),
+        authorizedEvent: zod
+          .union([
+            zod.null(),
+            zod.object({
+              eventId: zod.string(),
+              sourceModule: zod.string(),
+              title: zod.string(),
+              start: zod.iso.datetime({ offset: true }),
+              end: zod.iso.datetime({ offset: true }),
+              sourceEntityId: zod.int().nullable(),
+              timeZoneId: zod.string().nullable(),
+              canonicalEventId: zod.string().nullish(),
+              allDay: zod
+                .boolean()
+                .default(postApiCalendarEventsResponseRestrictedWarningsItemAuthorizedEventTwoAllDayDefault),
+            }),
+          ])
+          .optional(),
       }),
     )
     .optional(),

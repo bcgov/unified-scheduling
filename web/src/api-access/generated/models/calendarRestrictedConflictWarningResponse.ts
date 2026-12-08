@@ -4,10 +4,12 @@
  * Unified.Api | v1
  * OpenAPI spec version: 1.0.0
  */
+import type { CalendarConflictEventResponse } from './calendarConflictEventResponse.ts';
 
 export interface CalendarRestrictedConflictWarningResponse {
   eventId: string;
   sourceModule: string;
   resourceId: string;
   message: string;
+  authorizedEvent?: null | CalendarConflictEventResponse;
 }

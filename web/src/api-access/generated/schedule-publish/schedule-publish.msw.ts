@@ -111,6 +111,43 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
         unassignedAssignments: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
           () => ({ eventId: faker.number.int(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) }),
         ),
+        conflicts: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            id: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            firstSourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            firstEventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            secondSourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            secondEventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            resourceId: faker.string.uuid(),
+            overlapStart: faker.date.past().toISOString().slice(0, 19) + 'Z',
+            overlapEnd: faker.date.past().toISOString().slice(0, 19) + 'Z',
+            title: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+            entry: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
+            overlaps: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
+          })),
+          undefined,
+        ]),
+        restrictedWarnings: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            eventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            resourceId: faker.string.uuid(),
+            message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            authorizedEvent: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
+          })),
+          undefined,
+        ]),
+        hasRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        hasUnattributedRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
       },
       blockers: {
         conflicts: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
@@ -151,6 +188,10 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
             sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
             resourceId: faker.string.uuid(),
             message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            authorizedEvent: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
           })),
           undefined,
         ]),
@@ -195,6 +236,43 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
         unassignedAssignments: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
           () => ({ eventId: faker.number.int(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) }),
         ),
+        conflicts: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            id: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            firstSourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            firstEventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            secondSourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            secondEventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            resourceId: faker.string.uuid(),
+            overlapStart: faker.date.past().toISOString().slice(0, 19) + 'Z',
+            overlapEnd: faker.date.past().toISOString().slice(0, 19) + 'Z',
+            title: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+            entry: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
+            overlaps: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
+          })),
+          undefined,
+        ]),
+        restrictedWarnings: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            eventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            resourceId: faker.string.uuid(),
+            message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            authorizedEvent: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
+          })),
+          undefined,
+        ]),
+        hasRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        hasUnattributedRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
       },
       blockers: {
         conflicts: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
@@ -235,6 +313,10 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
             sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
             resourceId: faker.string.uuid(),
             message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            authorizedEvent: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
           })),
           undefined,
         ]),
@@ -279,6 +361,43 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
         unassignedAssignments: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
           () => ({ eventId: faker.number.int(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) }),
         ),
+        conflicts: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            id: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            firstSourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            firstEventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            secondSourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            secondEventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            resourceId: faker.string.uuid(),
+            overlapStart: faker.date.past().toISOString().slice(0, 19) + 'Z',
+            overlapEnd: faker.date.past().toISOString().slice(0, 19) + 'Z',
+            title: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+            entry: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
+            overlaps: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
+          })),
+          undefined,
+        ]),
+        restrictedWarnings: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+            eventId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            resourceId: faker.string.uuid(),
+            message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            authorizedEvent: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
+          })),
+          undefined,
+        ]),
+        hasRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        hasUnattributedRestrictedConflicts: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
       },
       blockers: {
         conflicts: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
@@ -319,6 +438,10 @@ export const getPostApiSchedulingPublishPreviewResponseMock = (
             sourceModule: faker.string.alpha({ length: { min: 10, max: 20 } }),
             resourceId: faker.string.uuid(),
             message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            authorizedEvent: faker.helpers.arrayElement([
+              null,
+              { ...getPostApiSchedulingPublishPreviewResponseCalendarConflictEventResponseMock() },
+            ]),
           })),
           undefined,
         ]),

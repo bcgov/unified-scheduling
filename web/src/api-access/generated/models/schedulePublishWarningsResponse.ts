@@ -4,6 +4,8 @@
  * Unified.Api | v1
  * OpenAPI spec version: 1.0.0
  */
+import type { CalendarRestrictedConflictWarningResponse } from './calendarRestrictedConflictWarningResponse.ts';
+import type { SchedulePublishConflictResponse } from './schedulePublishConflictResponse.ts';
 import type { SchedulePublishEmployeeWarningResponse } from './schedulePublishEmployeeWarningResponse.ts';
 import type { SchedulePublishEventWarningResponse } from './schedulePublishEventWarningResponse.ts';
 
@@ -11,4 +13,8 @@ export interface SchedulePublishWarningsResponse {
   incompleteEmployees: SchedulePublishEmployeeWarningResponse[];
   unassignedShifts: SchedulePublishEventWarningResponse[];
   unassignedAssignments: SchedulePublishEventWarningResponse[];
+  conflicts?: SchedulePublishConflictResponse[];
+  restrictedWarnings?: CalendarRestrictedConflictWarningResponse[];
+  hasRestrictedConflicts?: boolean;
+  hasUnattributedRestrictedConflicts?: boolean;
 }
