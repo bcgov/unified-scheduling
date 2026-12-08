@@ -11,7 +11,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
     <PackageReference
       Include="Microsoft.Extensions.Options.ConfigurationExtensions"
-      Version="10.0.15"
+      Version="11.0.0"
     />
   </ItemGroup>
   <ItemGroup>
