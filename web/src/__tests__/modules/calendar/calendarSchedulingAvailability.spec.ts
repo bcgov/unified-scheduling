@@ -8,6 +8,7 @@ import {
 import { createPinia, setActivePinia } from 'pinia';
 import { useUsersStore } from '@/stores/Users';
 import type { CalendarSchedulingEvent } from '@/modules/scheduling/calendarSchedulingData';
+import { mapUserToCalendarSchedulingResource } from '@/modules/scheduling/contributions/calendarSchedulingEventsContribution';
 
 describe('isAvailableForSchedule', () => {
   it.each([
@@ -20,7 +21,7 @@ describe('isAvailableForSchedule', () => {
     ],
   ])('respects the employee filter %j when recovering shared-shift participants', (userIds, expectedIds) => {
     setActivePinia(createPinia());
-    useUsersStore().allUsers = ['selected-user', 'other-user'].map((id) => ({
+    useUsersStore().allUsers = ['selected-user', 'other-user', 'leave-only-user'].map((id) => ({
       id,
       idirName: id,
       firstName: id,
@@ -49,6 +50,14 @@ describe('isAvailableForSchedule', () => {
                 end: '2026-11-13T01:00:00Z',
                 resourceIds: ['selected-user', 'other-user'],
                 metadata: { userIds: ['selected-user', 'other-user'] },
+              } as CalendarSchedulingEvent,
+              {
+                id: 'legacy-leave',
+                type: 'scheduling.leave',
+                sourceModule: 'leave',
+                title: 'Leave',
+                start: '2026-11-12T17:00:00Z',
+                metadata: { userIds: ['leave-only-user'] },
               } as CalendarSchedulingEvent,
             ],
           },
@@ -85,7 +94,17 @@ describe('isAvailableForSchedule', () => {
       homeLocationId: 12,
       userLocations: id === 'first' ? [{ locationId: 10, effectiveUntil: '2026-10-01T07:00:00Z' }] : [],
     }));
-    const model = buildCalendarSchedulingViewModel(
+    const leave: CalendarSchedulingEvent = {
+      id: 'leave-1',
+      type: 'scheduling.leave',
+      sourceModule: 'leave',
+      title: 'Leave',
+      locationId: 99,
+      start: '2026-10-27T07:00:00Z',
+      end: '2026-10-30T07:00:00Z',
+      metadata: { userIds: ['first', 'second'] },
+    };
+    const destination = buildCalendarSchedulingViewModel(
       {
         contributions: {
           'scheduling.events': {
@@ -96,6 +115,7 @@ describe('isAvailableForSchedule', () => {
           },
           'scheduling.loanout': {
             moduleId: 'loanout',
+            data: { leaveEvents: [leave] },
             contributionId: 'scheduling.loanout',
             events: [],
             resources: ['first', 'second'].map((id) => ({
@@ -114,10 +134,32 @@ describe('isAvailableForSchedule', () => {
       'week',
     );
     for (const userId of ['first', 'second']) {
-      const cells = model.cells.filter((cell) => cell.resourceId === userId);
+      const cells = destination.cells.filter((cell) => cell.resourceId === userId);
       expect(cells).toHaveLength(7);
       expect(cells.filter((cell) => !cell.disabled).map((cell) => cell.date)).toEqual(['2026-10-28']);
+      expect(cells.filter((cell) => cell.headers?.some((header) => header.id === leave.id))).toMatchObject([
+        { date: '2026-10-28', headers: [expect.objectContaining({ payload: leave })] },
+      ]);
     }
+
+    const home = buildCalendarSchedulingViewModel(
+      {
+        contributions: {
+          'scheduling.events': {
+            moduleId: 'scheduling',
+            contributionId: 'scheduling.events',
+            events: [],
+            resources: useUsersStore().allUsers.map((employee) => mapUserToCalendarSchedulingResource(employee, [])),
+            data: { leaveEvents: [leave] },
+          },
+        },
+      },
+      { startDate: '2026-10-26', endDate: '2026-11-02', locationId: 12, filters: {} },
+      'week',
+    );
+    expect(
+      home.cells.filter((cell) => cell.resourceId === 'first' && cell.headers?.length).map((cell) => cell.date),
+    ).toEqual(['2026-10-27', '2026-10-28', '2026-10-29']);
   });
   const transferAt = toOffsetDateTimeString('2026-11-13', '00:00', defaultSchedulingTimeZoneId);
   const user = {
@@ -139,6 +181,51 @@ describe('isAvailableForSchedule', () => {
         locationId,
       ),
     ).toBe(expected);
+  });
+
+  it.each([
+    [12, ['2026-11-11', '2026-11-12']],
+    [15, ['2026-11-13', '2026-11-14']],
+  ])('shows leave during historical membership at location %s', (locationId, dates) => {
+    setActivePinia(createPinia());
+    const employee = {
+      ...user,
+      id: 'employee',
+      firstName: 'Test',
+      lastName: 'User',
+      idirName: 'employee',
+      isEnabled: true,
+      email: '',
+      employeeNumber: '',
+      gender: 'Male' as const,
+    };
+    const leave: CalendarSchedulingEvent = {
+      id: 'leave',
+      type: 'scheduling.leave',
+      sourceModule: 'leave',
+      title: 'Leave',
+      locationId: 99,
+      start: '2026-11-11T18:00:00Z',
+      end: '2026-11-14T23:00:00Z',
+      metadata: { userIds: [employee.id] },
+    };
+    useUsersStore().allUsers = [employee];
+    const model = buildCalendarSchedulingViewModel(
+      {
+        contributions: {
+          'scheduling.events': {
+            moduleId: 'scheduling',
+            contributionId: 'scheduling.events',
+            events: [],
+            resources: [mapUserToCalendarSchedulingResource(employee, [])],
+            data: { leaveEvents: [leave] },
+          },
+        },
+      },
+      { startDate: '2026-11-09', endDate: '2026-11-16', locationId, filters: {} },
+      'week',
+    );
+    expect(model.cells.filter((cell) => cell.headers?.length).map((cell) => cell.date)).toEqual(dates);
   });
 
   it('includes the start boundary and excludes the required end boundary', () => {

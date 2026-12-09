@@ -1,28 +1,30 @@
 import type { LoanOutCalendarUser, SchedulingCalendarEventResponse } from '@/api-access/generated/models';
-import type {
-  CalendarModuleContribution,
-  CalendarContributionLoadOptions,
-} from '@/modules/calendar/registry/calendarRegistryTypes';
+import type { CalendarModuleContribution } from '@/modules/calendar/registry/calendarRegistryTypes';
 import { useLoanOutSchedulingUsers } from '@/modules/loanout/api/loanOutApi';
-import { useCalendarAlertStore } from '@/modules/calendar/calendarAlertStore';
-import { useLocationsStore } from '@/stores/LocationsStore';
+import { useCalendarAlertStore, type CalendarAlert } from '@/modules/calendar/calendarAlertStore';
 import { DateTime } from 'luxon';
-import type { CalendarEventBase, CalendarQueryContext } from '@/modules/calendar/calendarTypes';
-import { getLeaveCalendarEvents, type LeaveCalendarEvent } from '@/modules/leave/api/leaveApi';
-import type {
-  CalendarSchedulingEventsData,
-  CalendarSchedulingUserResource,
+import type { LeaveCalendarEvent } from '@/modules/leave/api/leaveApi';
+import {
+  mapLeaveCalendarOccurrence,
+  mapSchedulingCalendarEvent,
+  type CalendarSchedulingEventsData,
+  type CalendarSchedulingUserResource,
 } from './calendarSchedulingEventsContribution';
-import { mapSchedulingCalendarEvent } from './calendarSchedulingEventsContribution';
 import { formatUserName } from '@/utils/user';
-import { canViewLeave, canViewLoanOut } from '../calendarSchedulingPermissions';
-import { resolveSchedulingTimeZoneFromFilters, resolveSchedulingTimeZoneId } from '../schedulingTimeZone';
+import { canViewLoanOut } from '../calendarSchedulingPermissions';
+import {
+  isSchedulingMatrixView,
+  loadSchedulingLeaveOccurrences,
+  resolveSchedulingCalendarLocationTimeZone,
+} from '../calendarSchedulingLeave';
 
 export const schedulingLoanOutContributionId = 'scheduling.loanout';
-const borrowedLeaveAlertId = 'scheduling.loanout.leave-unavailable';
-
-type LoanOutLeaveProjection = SchedulingCalendarEventResponse & {
-  originalLeaveOccurrence: Pick<CalendarEventBase, 'id' | 'start' | 'end'>;
+const borrowedLeaveAlert: CalendarAlert = {
+  id: 'scheduling.loanout.leave-unavailable',
+  severity: 'warning',
+  source: schedulingLoanOutContributionId,
+  message:
+    'Leave for borrowed employees could not be loaded. Other calendar data is still available. Refresh to retry.',
 };
 
 export const calendarSchedulingLoanOutContribution: CalendarModuleContribution = {
@@ -31,14 +33,12 @@ export const calendarSchedulingLoanOutContribution: CalendarModuleContribution =
   isAvailable: (runtimeContext) =>
     Boolean(runtimeContext.featureFlags.Scheduling?.enabled) && canViewLoanOut(runtimeContext),
   onDeactivate() {
-    useCalendarAlertStore().clearAlert(borrowedLeaveAlertId);
+    useCalendarAlertStore().clearAlert(borrowedLeaveAlert.id);
   },
-  async load(context, options) {
-    const locations = useLocationsStore();
-    const timeZone = resolveSchedulingTimeZoneId(
-      context.locationId == null ? undefined : locations.entitiesMap[context.locationId]?.timezone,
-      resolveSchedulingTimeZoneFromFilters(context.filters),
-    );
+  async load(context, options, runtimeContext) {
+    runtimeContext ??= options?.runtimeContext;
+    const signal = options?.signal;
+    const timeZone = resolveSchedulingCalendarLocationTimeZone(context);
     const loanOutUsers = await loadLoanOutUsers(
       {
         startDate: context.startDate,
@@ -46,19 +46,35 @@ export const calendarSchedulingLoanOutContribution: CalendarModuleContribution =
         locationId: context.locationId,
         timeZoneId: timeZone,
       },
-      options?.signal,
+      signal,
     );
+    signal?.throwIfAborted();
     const userFilter = Array.isArray(context.filters.userIds) ? context.filters.userIds : [];
     const selectedLoanOutUsers = userFilter.length
       ? loanOutUsers.filter((user) => userFilter.includes(user.id))
       : loanOutUsers;
     const resources = selectedLoanOutUsers.map(mapLoanOutUserToResource);
-    const leave = await loadLoanOutLeaveEvents(context, resources, options);
-    if (options?.signal?.aborted) throw new DOMException('Loan-out request was aborted.', 'AbortError');
+    const isMatrix = isSchedulingMatrixView(context.activeViewId);
+    let leave: LeaveCalendarEvent[] = [];
+    if (runtimeContext && canViewLoanOut(runtimeContext)) {
+      leave = await loadSchedulingLeaveOccurrences(
+        context,
+        resources,
+        runtimeContext,
+        isMatrix ? { ...borrowedLeaveAlert, severity: 'error', showInPrint: true } : borrowedLeaveAlert,
+        signal,
+      );
+    } else {
+      useCalendarAlertStore().clearAlert(borrowedLeaveAlert.id);
+    }
+    const rangeStart = DateTime.fromISO(context.startDate, { zone: timeZone }).toUTC().toISO();
+    const rangeEnd = DateTime.fromISO(context.endDate, { zone: timeZone }).toUTC().toISO();
+    const projectedLeave =
+      !isMatrix && rangeStart && rangeEnd ? projectLoanOutLeave(leave, resources, rangeStart, rangeEnd) : [];
     return {
       moduleId: 'loanout',
       contributionId: schedulingLoanOutContributionId,
-      events: leave.events.map((event) => {
+      events: projectedLeave.map((event) => {
         const mapped = mapSchedulingCalendarEvent(event);
         return {
           ...mapped,
@@ -66,11 +82,12 @@ export const calendarSchedulingLoanOutContribution: CalendarModuleContribution =
           start: event.start,
           end: event.end ?? undefined,
           isReadOnly: true,
-          metadata: { ...mapped.metadata, originalLeaveOccurrence: event.originalLeaveOccurrence },
         };
       }),
       resources,
-      data: { warningEvents: leave.warningEvents } satisfies CalendarSchedulingEventsData,
+      data: {
+        leaveEvents: isMatrix ? leave.map(mapLeaveCalendarOccurrence) : [],
+      } satisfies CalendarSchedulingEventsData,
     };
   },
 };
@@ -87,6 +104,7 @@ async function loadLoanOutUsers(
   const result = useLoanOutSchedulingUsers(request, signal);
 
   await result.execute();
+  signal?.throwIfAborted();
 
   if (result.error.value) throw result.error.value;
   if (!result.data.value) throw new Error('Failed to load loan-out users.');
@@ -135,55 +153,6 @@ function validateLoanOutMetaData(user: LoanOutCalendarUser) {
     return metadata;
   });
 }
-export async function loadLoanOutLeaveEvents(
-  context: CalendarQueryContext,
-  resources: CalendarSchedulingUserResource[],
-  options?: CalendarContributionLoadOptions,
-): Promise<{ events: LoanOutLeaveProjection[] } & CalendarSchedulingEventsData> {
-  const alerts = useCalendarAlertStore();
-  alerts.clearAlert(borrowedLeaveAlertId);
-  const runtime = options?.runtimeContext;
-  if (
-    !runtime ||
-    runtime.featureFlags.Leave?.enabled !== true ||
-    !canViewLeave(runtime) ||
-    !canViewLoanOut(runtime) ||
-    context.locationId == null
-  )
-    return { events: [], warningEvents: [] };
-  const userIds = [...new Set(resources.map((user) => user.id))];
-  if (!userIds.length) return { events: [], warningEvents: [] };
-  const zone = resolveSchedulingTimeZoneId(
-    useLocationsStore().entitiesMap[context.locationId]?.timezone,
-    resolveSchedulingTimeZoneFromFilters(context.filters),
-  );
-  const startAtUtc = DateTime.fromISO(context.startDate, { zone }).toUTC().toISO();
-  const endAtUtc = DateTime.fromISO(context.endDate, { zone }).toUTC().toISO();
-  if (!startAtUtc || !endAtUtc) throw new Error('Invalid leave calendar date range.');
-  let events: LeaveCalendarEvent[];
-  try {
-    events = await getLeaveCalendarEvents({ startAtUtc, endAtUtc, userIds }, options?.signal);
-  } catch (error) {
-    if (options?.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
-    alerts.setAlert({
-      id: borrowedLeaveAlertId,
-      severity: 'warning',
-      source: schedulingLoanOutContributionId,
-      message:
-        'Leave for borrowed employees could not be loaded. Other calendar data is still available. Refresh to retry.',
-    });
-    return { events: [], warningEvents: [] };
-  }
-  return {
-    events: projectLoanOutLeave(events, resources, startAtUtc, endAtUtc),
-    // Reuse the full occurrences, including leave outside the loan-out windows.
-    warningEvents: events.map((event) => ({
-      ...mapSchedulingCalendarEvent({ ...event, userIds: event.userIds?.filter((id) => userIds.includes(id)) }),
-      start: event.start,
-      end: event.end ?? undefined,
-    })),
-  };
-}
 
 // Project the same leave identity into the applicable location windows; never copy database records.
 export function projectLoanOutLeave(
@@ -191,8 +160,8 @@ export function projectLoanOutLeave(
   borrowed: CalendarSchedulingUserResource[],
   rangeStart: string,
   rangeEnd: string,
-): LoanOutLeaveProjection[] {
-  const result: LoanOutLeaveProjection[] = [];
+): SchedulingCalendarEventResponse[] {
+  const result: SchedulingCalendarEventResponse[] = [];
   for (const event of events) {
     const projections = new Map<string, { start: number; end: number; users: string[] }>();
     for (const userId of event.userIds ?? []) {
@@ -222,7 +191,6 @@ export function projectLoanOutLeave(
       result.push({
         ...event,
         id: `${event.id}.location.${key}`,
-        originalLeaveOccurrence: { id: event.id, start: event.start, end: event.end ?? undefined },
         start: new Date(projection.start).toISOString(),
         end: new Date(projection.end).toISOString(),
         userIds: projection.users,

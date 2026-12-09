@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createTestApp } from '@/__tests__/helpers/createTestApp';
 import CalendarMatrixSidePanelItem from '@/modules/calendar/components/matrix/CalendarMatrixSidePanelItem.vue';
@@ -7,6 +7,9 @@ import { Permissions } from '@/api-access/generated/models';
 import { createPinia, setActivePinia } from 'pinia';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/__tests__/mocks/server';
+import { useCalendarAlertStore } from '@/modules/calendar/calendarAlertStore';
+import { calendarDataService } from '@/modules/calendar/calendarDataService';
+import { CalendarRegistry } from '@/modules/calendar/registry/calendarRegistry';
 import { calendarSchedulingEventsContribution } from '@/modules/scheduling/contributions/calendarSchedulingEventsContribution';
 import { calendarSchedulingLoanOutContribution } from '@/modules/scheduling/contributions/calendarSchedulingLoanOutContribution';
 import { useLocationsStore } from '@/stores/LocationsStore';
@@ -15,7 +18,7 @@ import type {
   CalendarQueryContext,
   CalendarRuntimeContext,
 } from '@/modules/calendar/calendarTypes';
-import type { CalendarSchedulingEvent } from '@/modules/scheduling/calendarSchedulingData';
+import { isLeaveEvent, type CalendarSchedulingEvent } from '@/modules/scheduling/calendarSchedulingData';
 import type { CalendarSchedulingUserResource } from '@/modules/scheduling/contributions/calendarSchedulingEventsContribution';
 import type { CalendarSchedulingAssignmentResource } from '@/modules/scheduling/contributions/calendarSchedulingAssignmentResourcesContribution';
 import {
@@ -121,8 +124,11 @@ function response(
       'scheduling.events': {
         moduleId: 'scheduling',
         contributionId: 'scheduling.events',
-        events: events.filter((event) => event.locationId == null || event.locationId === query.locationId),
+        events: events.filter(
+          (event) => !isLeaveEvent(event) && (event.locationId == null || event.locationId === query.locationId),
+        ),
         resources,
+        data: { leaveEvents: events.filter(isLeaveEvent) },
       },
       'training.events': {
         moduleId: 'training',
@@ -136,6 +142,14 @@ function response(
 
 function items(events: CalendarSchedulingEvent[], query = context, permissions = runtime) {
   return buildCalendarAssignmentViewModel(response(events, [], query), query, 'day', permissions).sidePanel!.items;
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
 }
 
 describe('assignment sidebar warnings', () => {
@@ -215,7 +229,7 @@ describe('assignment sidebar warnings', () => {
     expect(warnings[3]).toMatchObject({ end: '2025-03-10T10:00:00Z' });
   });
 
-  it('loads borrowed home-location training and warns once with original leave times while preserving projections', async () => {
+  it('loads borrowed home-location training and warns once with original leave times', async () => {
     const borrowedId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
     const borrowedTraining = training('borrowed-training', '2025-03-09', '2025-03-10', {
       userId: borrowedId,
@@ -285,14 +299,12 @@ describe('assignment sidebar warnings', () => {
         return HttpResponse.json([event, event]);
       }),
     );
-    const borrowed = await calendarSchedulingLoanOutContribution.load(context, { runtimeContext: loanOutRuntime });
+    const borrowed = await calendarSchedulingLoanOutContribution.load(
+      { ...context, activeViewId: 'calendar.matrix-assignment' },
+      { runtimeContext: loanOutRuntime },
+    );
     expect(borrowed.resources![0]).toMatchObject({ homeLocationId: 2 });
-    expect(borrowed.events.map((event) => [event.start, event.end])).toEqual([
-      ['2025-03-09T17:00:00.000Z', '2025-03-09T21:00:00.000Z'],
-      ['2025-03-09T22:00:00.000Z', '2025-03-09T22:30:00.000Z'],
-      ['2025-03-09T17:00:00.000Z', '2025-03-09T21:00:00.000Z'],
-      ['2025-03-09T22:00:00.000Z', '2025-03-09T22:30:00.000Z'],
-    ]);
+    expect(borrowed.events).toEqual([]);
     const data = response([]);
     data.contributions['scheduling.loanout'] = borrowed;
     data.contributions['training.events'] = await calendarTrainingEventsContribution.load(
@@ -337,6 +349,16 @@ describe('assignment sidebar warnings', () => {
     // Each contribution retains its existing borrower lookup; warning mapping adds no requests.
     expect(userRequests).toBe(2);
     expect(leaveRequests).toBe(1);
+    const defaultCalendar = await calendarSchedulingLoanOutContribution.load(
+      { ...context, activeViewId: 'calendar-default' },
+      { runtimeContext: loanOutRuntime },
+    );
+    expect(defaultCalendar.events.map((event) => [event.start, event.end])).toEqual([
+      ['2025-03-09T17:00:00.000Z', '2025-03-09T21:00:00.000Z'],
+      ['2025-03-09T22:00:00.000Z', '2025-03-09T22:30:00.000Z'],
+      ['2025-03-09T17:00:00.000Z', '2025-03-09T21:00:00.000Z'],
+      ['2025-03-09T22:00:00.000Z', '2025-03-09T22:30:00.000Z'],
+    ]);
     const app = await createTestApp({ loadConfig: false });
     const wrapper = mount(CalendarMatrixSidePanelItem, {
       props: { item, timeZone: 'America/Vancouver' },
@@ -352,7 +374,7 @@ describe('assignment sidebar warnings', () => {
   });
 
   it.each([true, false])(
-    'restores original leave across calendar/DST boundaries without expanding projected users (allDay=%s)',
+    'keeps original sidebar times and clipped Default Calendar times (allDay=%s)',
     async (allDay) => {
       const borrowedId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
       const original = {
@@ -383,14 +405,22 @@ describe('assignment sidebar warnings', () => {
         ),
         http.post('*/api/leave/calendar/events', () => HttpResponse.json([original, original])),
       );
-      const borrowed = await calendarSchedulingLoanOutContribution.load(context, { runtimeContext: loanOutRuntime });
-      expect(borrowed.events).toHaveLength(2);
-      expect(borrowed.events[0]).toMatchObject({
+      const defaultCalendar = await calendarSchedulingLoanOutContribution.load(
+        { ...context, activeViewId: 'calendar-default' },
+        { runtimeContext: loanOutRuntime },
+      );
+      expect(defaultCalendar.events).toHaveLength(2);
+      expect(defaultCalendar.events[0]).toMatchObject({
         start: '2025-03-09T08:00:00.000Z',
         end: '2025-03-10T07:00:00.000Z',
         resourceIds: [borrowedId],
-        metadata: { originalLeaveOccurrence: { id: original.id, start: original.start, end: original.end } },
+        isReadOnly: true,
       });
+      const borrowed = await calendarSchedulingLoanOutContribution.load(
+        { ...context, activeViewId: 'calendar.matrix-assignment' },
+        { runtimeContext: loanOutRuntime },
+      );
+      expect(borrowed.events).toEqual([]);
       const data = response([]);
       data.contributions['scheduling.loanout'] = borrowed;
       const sidebar = buildCalendarAssignmentViewModel(data, context, 'day', loanOutRuntime).sidePanel!.items;
@@ -636,7 +666,7 @@ describe('assignment sidebar warnings', () => {
     ).toBeUndefined();
   });
 
-  it('retains the selected location in scheduling requests and uses the scoped leave response', async () => {
+  it('retains the selected location in scheduling requests and keeps location-scoped leave available to the default Calendar', async () => {
     setActivePinia(createPinia());
     const requests: Record<string, unknown>[] = [];
     server.use(
@@ -660,6 +690,7 @@ describe('assignment sidebar warnings', () => {
     );
     const result = await calendarSchedulingEventsContribution.load({
       ...context,
+      activeViewId: 'calendar-default',
       filters: { ...context.filters, userIds: ['user-1'] },
     });
     expect(requests).toHaveLength(1);
@@ -670,22 +701,10 @@ describe('assignment sidebar warnings', () => {
       userIds: ['user-1'],
     });
     expect(result.events.map((event) => event.id)).toEqual(['local', 'global']);
-    expect(result.data).toEqual({ warningEvents: [] });
-    expect(
-      buildCalendarAssignmentViewModel(
-        {
-          contributions: {
-            'scheduling.events': { ...result, resources: response([]).contributions['scheduling.events']!.resources },
-          },
-        },
-        context,
-        'day',
-        runtime,
-      ).sidePanel!.items[0]!.warningGroups?.[0]?.warnings.map((warning) => warning.id),
-    ).toEqual(['local', 'global']);
+    expect(result.data).toEqual({ leaveEvents: [] });
   });
 
-  it('groups location-scoped overlapping leave chronologically using the calendar timezone and DST boundaries', () => {
+  it('groups overlapping leave from different locations chronologically using the calendar timezone and DST boundaries', () => {
     const events = [
       leave('overlap', '2025-03-09T18:00:00Z', '2025-03-09T20:00:00Z'),
       leave('other-location', '2025-03-09T17:00:00Z', '2025-03-09T21:00:00Z', { locationId: 2 }),
@@ -703,7 +722,11 @@ describe('assignment sidebar warnings', () => {
       {
         id: 'leave',
         heading: 'Leave',
-        warnings: [expect.objectContaining({ id: 'crosses-start' }), expect.objectContaining({ id: 'overlap' })],
+        warnings: [
+          expect.objectContaining({ id: 'crosses-start' }),
+          expect.objectContaining({ id: 'other-location' }),
+          expect.objectContaining({ id: 'overlap' }),
+        ],
       },
     ]);
     expect(emptyUser!.warningGroups).toBeUndefined();
@@ -776,7 +799,7 @@ describe('assignment sidebar warnings', () => {
     expect(schedule.sidePanel!.items.every((item) => item.warningGroups === undefined)).toBe(true);
     expect(schedule.primaryColumn.resources.every((resource) => !('warningGroups' in resource))).toBe(true);
     expect(
-      items(data.contributions['scheduling.events']!.events as CalendarSchedulingEvent[], context, {
+      items([leave('leave', '2025-03-09T17:00:00Z')], context, {
         ...runtime,
         permissions: [Permissions.AssignmentsView],
       })[0]!.warningGroups,
@@ -791,6 +814,7 @@ describe('assignment sidebar warnings', () => {
 
   describe('cross-location leave warnings', () => {
     const assignmentContext = { ...context, activeViewId: 'calendar.matrix-assignment' };
+    const shiftContext = { ...context, activeViewId: 'calendar.matrix-schedule' };
     const borrowedId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
     const borrowedUser = {
       id: borrowedId,
@@ -880,8 +904,10 @@ describe('assignment sidebar warnings', () => {
           );
         }),
       );
+      const leaveAccess = { ...loanOutRuntime, permissions: runtime.permissions };
+      expect(calendarSchedulingLoanOutContribution.isAvailable?.(leaveAccess, assignmentContext)).toBe(false);
       const result = await calendarSchedulingEventsContribution.load(assignmentContext, {
-        runtimeContext: loanOutRuntime,
+        runtimeContext: leaveAccess,
       });
       expect(leaveRequests).toEqual([
         {
@@ -901,7 +927,7 @@ describe('assignment sidebar warnings', () => {
       ]);
       expect(result.events.map((event) => event.id)).toEqual([localLeave.id, shift.id, assignment.id]);
       const data = { contributions: { 'scheduling.events': result } };
-      const model = buildCalendarAssignmentViewModel(data, assignmentContext, 'day', loanOutRuntime);
+      const model = buildCalendarAssignmentViewModel(data, assignmentContext, 'day', leaveAccess);
       expect(model.sidePanel!.items.map((item) => item.id)).toEqual(['user-1', 'user-2']);
       expect(model.sidePanel!.items[0]!.warningGroups).toEqual([
         {
@@ -915,13 +941,25 @@ describe('assignment sidebar warnings', () => {
         },
       ]);
       expect(model.sidePanel!.items[1]!.warningGroups).toBeUndefined();
-      // Warning-only leave must not enter schedule cells, assignments, or normal event selectors.
-      const withoutWarnings = { contributions: { 'scheduling.events': { ...result, data: undefined } } };
-      expect(buildCalendarSchedulingViewModel(data, context, 'day')).toEqual(
-        buildCalendarSchedulingViewModel(withoutWarnings, context, 'day'),
+      const withoutLeave = { contributions: { 'scheduling.events': { ...result, data: { leaveEvents: [] } } } };
+      const schedule = buildCalendarSchedulingViewModel(data, shiftContext, 'day', true, leaveAccess);
+      const scheduleWithoutLeaveData = buildCalendarSchedulingViewModel(
+        withoutLeave,
+        shiftContext,
+        'day',
+        true,
+        leaveAccess,
       );
+      expect(schedule.cells[0]?.headers?.map((header) => header.id)).toEqual([
+        localLeave.id,
+        remote.id,
+        'crosses-start',
+        shift.id,
+      ]);
+      expect(schedule.cells[0]?.groups).toEqual(scheduleWithoutLeaveData.cells[0]?.groups);
+      expect(schedule.cells[0]?.disabled).toEqual(scheduleWithoutLeaveData.cells[0]?.disabled);
       expect(model.primaryColumn).toEqual(
-        buildCalendarAssignmentViewModel(withoutWarnings, context, 'day', loanOutRuntime).primaryColumn,
+        buildCalendarAssignmentViewModel(withoutLeave, assignmentContext, 'day', leaveAccess).primaryColumn,
       );
       for (const access of [
         { ...loanOutRuntime, permissions: [Permissions.AssignmentsView] },
@@ -933,7 +971,31 @@ describe('assignment sidebar warnings', () => {
       }
     });
 
-    it('reuses borrowed leave results outside loan-out windows while leaving projections and user membership unchanged', async () => {
+    it('queries historical employees in the shift view', async () => {
+      const current = { id: 'user-1', firstName: 'Current', lastName: 'User', homeLocationId: 1 };
+      const historical = {
+        ...current,
+        id: 'former-home',
+        firstName: 'Historical',
+        homeLocationId: 2,
+        userLocations: [{ locationId: 1, effectiveUntil: '2025-03-12T07:00:00Z' }],
+      };
+      server.use(
+        http.get('*/api/users', ({ request }) =>
+          HttpResponse.json(new URL(request.url).searchParams.has('LocationId') ? [current] : [current, historical]),
+        ),
+      );
+      await calendarSchedulingEventsContribution.load(shiftContext, { runtimeContext: loanOutRuntime });
+      expect(leaveRequests).toEqual([
+        {
+          startAtUtc: '2025-03-09T08:00:00.000Z',
+          endAtUtc: '2025-03-10T07:00:00.000Z',
+          userIds: [current.id, historical.id],
+        },
+      ]);
+    });
+
+    it('warns about complete borrowed leave outside loan-out hours without including unrelated employees', async () => {
       const outside = {
         id: 'outside-loan',
         type: 'scheduling.leave',
@@ -967,13 +1029,7 @@ describe('assignment sidebar warnings', () => {
           userIds: [borrowedId],
         },
       ]);
-      expect(borrowed.events).toHaveLength(1);
-      expect(borrowed.events[0]).toMatchObject({
-        start: '2025-03-09T17:00:00.000Z',
-        end: '2025-03-09T21:00:00.000Z',
-        resourceIds: [borrowedId],
-        isReadOnly: true,
-      });
+      expect(borrowed.events).toEqual([]);
       const data = response([]);
       data.contributions['scheduling.loanout'] = borrowed;
       const sidebar = buildCalendarAssignmentViewModel(data, assignmentContext, 'day', loanOutRuntime).sidePanel!.items;
@@ -1016,15 +1072,18 @@ describe('assignment sidebar warnings', () => {
       },
       { name: 'missing runtime', access: undefined },
     ])('does not request warning leave with $name', async ({ access }) => {
-      await calendarSchedulingEventsContribution.load(assignmentContext, { runtimeContext: access });
-      await calendarSchedulingLoanOutContribution.load(assignmentContext, { runtimeContext: access });
+      const home = await calendarSchedulingEventsContribution.load(shiftContext, { runtimeContext: access });
+      const borrowed = await calendarSchedulingLoanOutContribution.load(shiftContext, { runtimeContext: access });
       expect(leaveRequests).toEqual([]);
       expect(schedulingRequests).toHaveLength(1);
+      for (const contribution of [home, borrowed]) {
+        expect(contribution.data).toEqual({ leaveEvents: [] });
+      }
     });
 
-    it('does not add a home warning request for other views or empty filtered employee lists', async () => {
+    it('skips home leave retrieval outside the scheduling views or with an empty filtered team', async () => {
       await calendarSchedulingEventsContribution.load(
-        { ...assignmentContext, activeViewId: 'calendar.matrix-scheduling' },
+        { ...assignmentContext, activeViewId: 'calendar.week' },
         { runtimeContext: loanOutRuntime },
       );
       const query = { ...assignmentContext, filters: { ...context.filters, userIds: ['other'] } };
@@ -1047,23 +1106,104 @@ describe('assignment sidebar warnings', () => {
       expect(leaveRequests).toEqual([]);
     });
 
-    it('keeps the primary calendar and borrowed employees available when optional leave requests fail', async () => {
+    it('keeps calendar data after leave failures and restores leave on refresh', async () => {
+      const load = async () => {
+        const home = await calendarSchedulingEventsContribution.load(shiftContext, { runtimeContext: loanOutRuntime });
+        const borrowed = await calendarSchedulingLoanOutContribution.load(shiftContext, {
+          runtimeContext: loanOutRuntime,
+        });
+        return { contributions: { 'scheduling.events': home, 'scheduling.loanout': borrowed } };
+      };
+      const headers = (data: CalendarDataResponse) =>
+        buildCalendarSchedulingViewModel(data, shiftContext, 'day', true, loanOutRuntime).cells.flatMap(
+          (cell) => cell.headers ?? [],
+        );
       server.use(http.post('*/api/leave/calendar/events', () => new HttpResponse(null, { status: 500 })));
-      const home = await calendarSchedulingEventsContribution.load(assignmentContext, {
-        runtimeContext: loanOutRuntime,
-      });
-      const borrowed = await calendarSchedulingLoanOutContribution.load(assignmentContext, {
-        runtimeContext: loanOutRuntime,
-      });
-      expect(home.events.map((event) => event.id)).toEqual([localLeave.id, shift.id, assignment.id]);
-      expect(home.data).toEqual({ warningEvents: [] });
-      expect(borrowed.events).toEqual([]);
-      expect(borrowed.data).toEqual({ warningEvents: [] });
-      expect(borrowed.resources?.map((user) => user.id)).toEqual([borrowedId]);
-      const data = { contributions: { 'scheduling.events': home, 'scheduling.loanout': borrowed } };
-      const sidebar = buildCalendarAssignmentViewModel(data, assignmentContext, 'day', loanOutRuntime).sidePanel!.items;
-      expect(sidebar).toHaveLength(3);
-      expect(sidebar[0]!.warningGroups?.[0]?.warnings).toEqual([expect.objectContaining({ id: localLeave.id })]);
+      const failed = await load();
+      expect(failed.contributions['scheduling.events'].events.map((event) => event.id)).toEqual([
+        localLeave.id,
+        shift.id,
+        assignment.id,
+      ]);
+      expect(failed.contributions['scheduling.loanout'].resources?.map((user) => user.id)).toEqual([borrowedId]);
+      expect(headers(failed).map((header) => header.id)).toEqual([shift.id]);
+      expect(useCalendarAlertStore().alerts).toEqual([
+        expect.objectContaining({ id: 'scheduling.events.leave-unavailable', severity: 'error', showInPrint: true }),
+        expect.objectContaining({ id: 'scheduling.loanout.leave-unavailable', severity: 'error', showInPrint: true }),
+      ]);
+
+      server.use(
+        http.post('*/api/leave/calendar/events', () =>
+          HttpResponse.json([{ ...localLeave, userIds: ['user-1', borrowedId], locationId: 3 }]),
+        ),
+      );
+      const refreshed = await load();
+      expect(headers(refreshed).filter((header) => header.id === localLeave.id)).toHaveLength(2);
+      expect(useCalendarAlertStore().alerts).toEqual([]);
     });
+
+    it('clears leave alerts when the calendar session ends', async () => {
+      const registry = new CalendarRegistry();
+      registry.registerModuleContribution(calendarSchedulingEventsContribution);
+      registry.registerModuleContribution(calendarSchedulingLoanOutContribution);
+      onTestFinished(() => {
+        calendarDataService.endSession();
+      });
+      server.use(http.post('*/api/leave/calendar/events', () => new HttpResponse(null, { status: 500 })));
+      const alerts = useCalendarAlertStore();
+      await calendarDataService.loadData(loanOutRuntime, shiftContext, registry);
+      expect(alerts.alerts).toHaveLength(2);
+      calendarDataService.endSession();
+      expect(alerts.alerts).toEqual([]);
+    });
+
+    it.each(['home leave', 'borrowed resources', 'borrowed leave'] as const)(
+      'keeps the current leave alert when %s is superseded',
+      async (stage) => {
+        const started = deferred();
+        const respond = deferred();
+        const registry = new CalendarRegistry();
+        registry.registerModuleContribution(
+          stage === 'home leave' ? calendarSchedulingEventsContribution : calendarSchedulingLoanOutContribution,
+        );
+        onTestFinished(() => {
+          respond.resolve();
+          calendarDataService.endSession();
+        });
+        server.use(
+          http.post('*/api/loan-out/scheduling/users', async ({ request }) => {
+            const body = (await request.json()) as { startDate: string };
+            if (stage === 'borrowed resources' && body.startDate === shiftContext.startDate) {
+              started.resolve();
+              await respond.promise;
+            }
+            return HttpResponse.json([borrowedUser]);
+          }),
+          http.post('*/api/leave/calendar/events', async ({ request }) => {
+            const body = (await request.json()) as { startAtUtc: string };
+            if (stage !== 'borrowed resources' && body.startAtUtc.startsWith(shiftContext.startDate)) {
+              started.resolve();
+              await respond.promise;
+              return HttpResponse.json([]);
+            }
+            return new HttpResponse(null, { status: 500 });
+          }),
+        );
+
+        const firstRequest = calendarDataService.loadData(loanOutRuntime, shiftContext, registry);
+        const cancelled = expect(firstRequest).rejects.toMatchObject({ name: 'AbortError' });
+        await started.promise;
+        await calendarDataService.loadData(
+          loanOutRuntime,
+          { ...shiftContext, startDate: '2025-03-10', endDate: '2025-03-11' },
+          registry,
+        );
+        respond.resolve();
+
+        await cancelled;
+        const alertSource = stage === 'home leave' ? 'scheduling.events' : 'scheduling.loanout';
+        expect(useCalendarAlertStore().alerts.map((alert) => alert.id)).toEqual([alertSource + '.leave-unavailable']);
+      },
+    );
   });
 });

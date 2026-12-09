@@ -16,6 +16,7 @@ export function buildLeaveRequest(
   form: LeaveFormData,
   options: {
     locationId: number | null | undefined;
+    isEditing?: boolean;
     timeZoneId: string;
     leaveSeriesId?: number | null;
     employeeOptions?: SelectOption[];
@@ -32,11 +33,12 @@ export function buildLeaveRequest(
     return { error: 'Select a leave type.' };
   }
 
-  if (options.locationId == null) {
+  const allDay = form.allDay ?? false;
+  // Existing timed leave can have no stored location.
+  if (options.locationId == null && (!options.isEditing || allDay)) {
     return { error: 'Select a location before adding leave.' };
   }
 
-  const allDay = form.allDay ?? false;
   let interval: { leaveDate: string } | { startAtUtc: string; endAtUtc: string | null };
   if (allDay) {
     if (!form.date || !/^\d{4}-\d{2}-\d{2}$/.test(form.date) || !DateTime.fromISO(form.date, { zone: 'UTC' }).isValid) {

@@ -5,6 +5,7 @@ import type { CalendarSchedulingEvent } from '@/modules/scheduling/calendarSched
 import type { LeaveFormData } from '@/modules/leave/components/LeaveForm.vue';
 import CalendarSchedulingLeaveDetailModal from '@/modules/scheduling/CalendarSchedulingLeaveDetailModal.vue';
 import LeaveDetailsPanel from '@/modules/leave/components/LeaveDetailsPanel.vue';
+import { useLocationsStore } from '@/stores/LocationsStore';
 import { formatCalendarEventTimeRange } from '@/utils/date';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent } from 'vue';
@@ -38,8 +39,8 @@ function createLeaveEvent(): CalendarSchedulingEvent {
   };
 }
 
-async function mountModal(event = createLeaveEvent()) {
-  const app = await createTestApp({ loadConfig: false, permissions: [Permissions.LeaveEdit] });
+async function mountModal(event = createLeaveEvent(), permissions: Permissions[] = [Permissions.LeaveEdit]) {
+  const app = await createTestApp({ loadConfig: false, permissions });
   return mount(CalendarSchedulingLeaveDetailModal, {
     props: { event },
     global: {
@@ -151,6 +152,31 @@ describe('CalendarSchedulingLeaveDetailModal', () => {
       await vi.waitFor(() => expect(requests).toBe(2));
       await vi.waitFor(() => expect(wrapper.findComponent(LeaveDetailsPanel).props('audit')).toBeTruthy());
       wrapper.unmount();
+    },
+  );
+
+  it.each([
+    { locationId: 8, statusTypeCode: 'Draft', tabs: ['details'] },
+    { locationId: 3, statusTypeCode: 'Draft', tabs: ['details', 'edit', 'delete'] },
+    { locationId: 3, statusTypeCode: 'Active', tabs: ['details', 'edit'] },
+  ])(
+    'uses the stored location and $statusTypeCode status to restrict edits',
+    async ({ locationId, statusTypeCode, tabs }) => {
+      server.use(http.get('*/api/scheduling/leave/entries/42', () => HttpResponse.json({ ...entry, statusTypeCode })));
+      const wrapper = await mountModal(createLeaveEvent(), [Permissions.LeaveEdit, Permissions.LeaveDelete]);
+      useLocationsStore().setSelectedLocationId(locationId);
+      const vm = wrapper.vm as unknown as {
+        selectedOpenScope: 'event' | null;
+        selectedEntry: unknown;
+        visibleTabs: { id: string }[];
+      };
+      try {
+        vm.selectedOpenScope = 'event';
+        await vi.waitFor(() => expect(vm.selectedEntry).toBeTruthy());
+        expect(vm.visibleTabs.map((tab) => tab.id)).toEqual(tabs);
+      } finally {
+        wrapper.unmount();
+      }
     },
   );
 
@@ -294,6 +320,49 @@ describe('CalendarSchedulingLeaveDetailModal', () => {
 
     expect(saved).toMatchObject({ leaveSeriesId: 77 });
     wrapper.unmount();
+  });
+
+  it.each(['entries/42', 'series/77'] as const)('preserves stored location and UTC times for %s', async (path) => {
+    const isSeries = path.startsWith('series');
+    const record = {
+      ...entry,
+      id: isSeries ? 77 : 42,
+      locationId: 8,
+      timeZoneId: isSeries ? 'America/Toronto' : null,
+      ...(isSeries ? { recurrenceRule: 'FREQ=WEEKLY;COUNT=4' } : {}),
+    };
+    let saved: unknown;
+    server.use(
+      http.get(`*/api/scheduling/leave/${path}`, () => HttpResponse.json(record)),
+      http.put(`*/api/scheduling/leave/${path}`, async ({ request }) => {
+        saved = await request.json();
+        return HttpResponse.json(record);
+      }),
+    );
+    const wrapper = await mountModal();
+    useLocationsStore().entities = [{ id: 8, name: 'Toronto', timezone: 'America/Toronto' }];
+    const vm = wrapper.vm as unknown as {
+      selectedOpenScope: 'event' | 'series' | null;
+      selectedEntry: unknown;
+      selectedSeries: unknown;
+      selectTab: (tabId: 'edit') => void;
+      handleSave: () => Promise<void>;
+    };
+    try {
+      vm.selectedOpenScope = isSeries ? 'series' : 'event';
+      await vi.waitFor(() => expect(isSeries ? vm.selectedSeries : vm.selectedEntry).toBeTruthy());
+      vm.selectTab('edit');
+      await flushPromises();
+      expect(wrapper.getComponent({ name: 'LeaveForm' }).props('modelValue')).toMatchObject({ startTime: '13:00' });
+      await vm.handleSave();
+      expect(saved).toMatchObject({
+        locationId: record.locationId,
+        startAtUtc: record.startAtUtc,
+        endAtUtc: record.endAtUtc,
+      });
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it.each([false, true])('offers location members on the leave date (moved: %s)', async (moved) => {

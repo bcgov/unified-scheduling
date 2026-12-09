@@ -2,6 +2,7 @@ import { createTestApp } from '@/__tests__/helpers/createTestApp';
 import { server } from '@/__tests__/mocks/server';
 import type { LeaveFormData } from '@/modules/leave/components/LeaveForm.vue';
 import UserLeaveModal from '@/modules/myteam/components/UserLeaveModal.vue';
+import { useLocationsStore } from '@/stores/LocationsStore';
 import { flushPromises, mount } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import { defineComponent } from 'vue';
@@ -41,11 +42,19 @@ const entry = {
 async function mountModal(
   scope?: 'event' | 'series',
   selectedEntry: (Omit<typeof entry, 'endAtUtc'> & { endAtUtc: string | null }) | null = entry,
+  homeLocationId: number | null = 3,
 ) {
   const app = await createTestApp({ loadConfig: false });
+  const locationsStore = useLocationsStore(app.pinia);
+  locationsStore.entities = [
+    { id: 3, name: 'Vancouver', timezone: 'America/Vancouver' },
+    { id: 8, name: 'Edmonton', timezone: 'America/Edmonton' },
+    { id: 9, name: 'Toronto', timezone: 'America/Toronto' },
+  ];
+  locationsStore.setSelectedLocationId('9');
   return mount(UserLeaveModal, {
     props: {
-      user: { id: 'current-user', homeLocationId: 3 } as never,
+      user: { id: 'current-user', homeLocationId } as never,
       scope,
       entry: selectedEntry,
     },
@@ -63,13 +72,13 @@ async function mountModal(
 
 describe('UserLeaveModal', () => {
   it.each([
-    { startAtUtc: '2026-06-10T17:00:00Z', endAtUtc: '2026-06-10T18:00:00Z', endTime: '11:00' },
-    { startAtUtc: '2026-06-10T17:00:00Z', endAtUtc: null, endTime: null },
-    { startAtUtc: '2026-06-11T02:00:00Z', endAtUtc: null, endTime: null },
+    { startAtUtc: '2026-06-10T17:00:00Z', endAtUtc: '2026-06-10T18:00:00Z', endTime: '11:00', locationId: 3 },
+    { startAtUtc: '2026-06-10T17:00:00Z', endAtUtc: null, endTime: null, locationId: 3 },
+    { startAtUtc: '2026-06-11T02:00:00Z', endAtUtc: null, endTime: null, locationId: null },
   ])(
-    'preserves the loaded end when saving unrelated changes ($startAtUtc, $endAtUtc)',
-    async ({ startAtUtc, endAtUtc, endTime }) => {
-      const loadedEntry = { ...entry, startAtUtc, endAtUtc };
+    'preserves the loaded location and times when saving unrelated changes ($startAtUtc, $endAtUtc)',
+    async ({ startAtUtc, endAtUtc, endTime, locationId }) => {
+      const loadedEntry = { ...entry, startAtUtc, endAtUtc, locationId };
       let saved: unknown;
       server.use(
         http.get('*/api/scheduling/leave/entries/42', () => HttpResponse.json(loadedEntry)),
@@ -78,7 +87,16 @@ describe('UserLeaveModal', () => {
           return HttpResponse.json(loadedEntry);
         }),
       );
-      const wrapper = await mountModal('event', { ...entry, notes: 'Stale note' });
+      const wrapper = await mountModal(
+        'event',
+        {
+          ...entry,
+          locationId: 9,
+          timeZoneId: 'America/Toronto',
+          notes: 'Stale note',
+        },
+        8,
+      );
       await vi.waitFor(() => expect(wrapper.get('[data-test="form"]').text()).toContain('Latest server note'));
       expect(wrapper.get('[data-test="form"]').text()).not.toContain('Stale note');
       const form = wrapper.getComponent(LeaveFormStub);
@@ -95,6 +113,8 @@ describe('UserLeaveModal', () => {
           notes: 'Edited unrelated notes',
           leaveTypeId: 9,
           leaveSeriesId: 77,
+          locationId,
+          timeZoneId: loadedEntry.timeZoneId,
           startAtUtc,
           endAtUtc,
         }),
@@ -114,7 +134,13 @@ describe('UserLeaveModal', () => {
       endAtUtc: '2026-06-02T04:00:00Z',
       recurrenceRule: 'FREQ=WEEKLY;COUNT=4',
     };
-    const exception = { ...entry, allDay: true, leaveDate: '2026-06-15' };
+    const exception = {
+      ...entry,
+      locationId: 8,
+      timeZoneId: 'America/Edmonton',
+      allDay: true,
+      leaveDate: '2026-06-15',
+    };
     let saved: unknown;
     server.use(
       http.get('*/api/scheduling/leave/series/77', () => HttpResponse.json(series)),
@@ -146,6 +172,7 @@ describe('UserLeaveModal', () => {
         allDay: false,
         startAtUtc: series.startAtUtc,
         endAtUtc: series.endAtUtc,
+        locationId: series.locationId,
         timeZoneId: 'America/Vancouver',
         recurrenceRule: series.recurrenceRule,
         notes: 'Updated notes',
@@ -155,7 +182,28 @@ describe('UserLeaveModal', () => {
     wrapper.unmount();
   });
 
-  it('retains default start and end times for new leave creation', async () => {
+  it.each([
+    {
+      location: 'the employee home location',
+      homeLocationId: 3,
+      request: {
+        locationId: 3,
+        timeZoneId: 'America/Vancouver',
+        startAtUtc: '2026-06-10T16:00:00Z',
+        endAtUtc: '2026-06-11T00:00:00Z',
+      },
+    },
+    {
+      location: 'the global location when the employee has no home location',
+      homeLocationId: null,
+      request: {
+        locationId: 9,
+        timeZoneId: 'America/Toronto',
+        startAtUtc: '2026-06-10T13:00:00Z',
+        endAtUtc: '2026-06-10T21:00:00Z',
+      },
+    },
+  ])('creates leave at $location', async ({ homeLocationId, request: expectedRequest }) => {
     let saved: unknown;
     let requestedEntry = false;
     let requestedSeries = false;
@@ -173,7 +221,7 @@ describe('UserLeaveModal', () => {
         return HttpResponse.json(entry);
       }),
     );
-    const wrapper = await mountModal(undefined, null);
+    const wrapper = await mountModal(undefined, null, homeLocationId);
     await flushPromises();
     expect(requestedEntry).toBe(false);
     expect(requestedSeries).toBe(false);
@@ -187,12 +235,7 @@ describe('UserLeaveModal', () => {
       .findAll('button')
       .find((button) => button.text() === 'Save')!
       .trigger('click');
-    await vi.waitFor(() =>
-      expect(saved).toMatchObject({
-        startAtUtc: '2026-06-10T16:00:00Z',
-        endAtUtc: '2026-06-11T00:00:00Z',
-      }),
-    );
+    await vi.waitFor(() => expect(saved).toMatchObject(expectedRequest));
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
     wrapper.unmount();
   });

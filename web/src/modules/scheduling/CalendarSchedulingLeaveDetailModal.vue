@@ -168,6 +168,13 @@ const modalTitle = computed(() => {
 });
 
 const activeLocationId = computed(() => selectedRecord.value?.locationId ?? props.event.locationId ?? null);
+const recordTimeZoneId = computed(() =>
+  resolveSchedulingTimeZoneId(
+    selectedRecord.value?.timeZoneId,
+    locationsStore.entitiesMap[selectedRecord.value?.locationId ?? '']?.timezone,
+    timeZoneId.value,
+  ),
+);
 // Only location members on the selected date can take leave here.
 const employeeOptions = computed(() => {
   const candidates = [...users.value, ...usersStore.allUsers];
@@ -248,14 +255,15 @@ const detailRows = computed<ShiftDetailRow[]>(() => [
 const editFormData = ref<LeaveFormData>(buildEditFormData());
 const editLeaveTypeOptions = computed(() => {
   const date = editFormData.value.date;
-  const dateTime = date ? DateTime.fromISO(date, { zone: timeZoneId.value }) : DateTime.now().setZone(timeZoneId.value);
-  return filterLeaveTypeOptionsByDate(dateTime.isValid ? dateTime : DateTime.now(), timeZoneId.value);
+  const zone = recordTimeZoneId.value;
+  const dateTime = date ? DateTime.fromISO(date, { zone }) : DateTime.now().setZone(zone);
+  return filterLeaveTypeOptionsByDate(dateTime.isValid ? dateTime : DateTime.now(), zone);
 });
 
 function buildEditFormData(): LeaveFormData {
   if (selectedOpenScope.value === 'series' && selectedSeries.value) {
-    const start = parseFormDateTime(selectedSeries.value.startAtUtc ?? '', timeZoneId.value);
-    const end = parseFormDateTime(selectedSeries.value.endAtUtc ?? '', timeZoneId.value);
+    const start = parseFormDateTime(selectedSeries.value.startAtUtc ?? '', recordTimeZoneId.value);
+    const end = parseFormDateTime(selectedSeries.value.endAtUtc ?? '', recordTimeZoneId.value);
     return {
       userIds: selectedSeries.value.userIds,
       leaveType: selectedSeries.value.leaveTypeId,
@@ -270,8 +278,8 @@ function buildEditFormData(): LeaveFormData {
   }
 
   if (selectedEntry.value) {
-    const start = parseFormDateTime(selectedEntry.value.startAtUtc ?? '', timeZoneId.value);
-    const end = parseFormDateTime(selectedEntry.value.endAtUtc ?? '', timeZoneId.value);
+    const start = parseFormDateTime(selectedEntry.value.startAtUtc ?? '', recordTimeZoneId.value);
+    const end = parseFormDateTime(selectedEntry.value.endAtUtc ?? '', recordTimeZoneId.value);
     return {
       userIds: selectedEntry.value.userIds,
       leaveType: selectedEntry.value.leaveTypeId,
@@ -378,11 +386,9 @@ async function handleSave() {
 
   apiError.value = '';
   const built = buildLeaveRequest(editFormData.value, {
-    locationId:
-      selectedOpenScope.value === 'series'
-        ? (selectedSeries.value?.locationId ?? props.event.locationId)
-        : (selectedEntry.value?.locationId ?? props.event.locationId),
-    timeZoneId: timeZoneId.value,
+    locationId: (selectedRecord.value ? selectedRecord.value.locationId : props.event.locationId) ?? null,
+    isEditing: true,
+    timeZoneId: recordTimeZoneId.value,
     leaveSeriesId: selectedOpenScope.value === 'event' ? (leaveSeriesId.value ?? null) : null,
     employeeOptions: employeeOptions.value,
   });
@@ -556,7 +562,7 @@ function formatRRuleText(value?: string | null) {
         :employee-options="employeeOptions"
         :loading-employees="isLoadingUsers"
         :leave-type-options="editLeaveTypeOptions"
-        :time-zone-id="timeZoneId"
+        :time-zone-id="recordTimeZoneId"
         :show-repeat="selectedOpenScope === 'series'"
         @validation-change="hasEditFormValidationError = $event"
       />

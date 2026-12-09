@@ -4,7 +4,12 @@ import { http, HttpResponse } from 'msw';
 import { mount, flushPromises } from '@vue/test-utils';
 import { server } from '../../mocks/server';
 import { createTestApp } from '../../helpers/createTestApp';
-import { calendarSchedulingEventsContribution } from '@/modules/scheduling/contributions/calendarSchedulingEventsContribution';
+import {
+  calendarSchedulingEventsContribution,
+  mapLeaveCalendarOccurrence,
+  mapUserToCalendarSchedulingResource,
+  type CalendarSchedulingUserResource,
+} from '@/modules/scheduling/contributions/calendarSchedulingEventsContribution';
 import { buildCalendarSchedulingViewModel } from '@/modules/scheduling/calendarSchedulingMappers';
 import { buildCalendarDefaultViewModel } from '@/modules/calendar/views/calendarViewModels';
 import { CALENDAR_ALL_DAY_LABEL } from '@/utils/date';
@@ -12,12 +17,139 @@ import { formatCalendarConflictEventRange } from '@/modules/calendar/calendarCon
 import UserLeaveModal from '@/modules/myteam/components/UserLeaveModal.vue';
 import LeaveForm from '@/modules/leave/components/LeaveForm.vue';
 import { calendarSchedulingActionIds } from '@/modules/scheduling/calendarSchedulingActionIds';
-import type { CalendarConflict } from '@/modules/calendar/calendarTypes';
+import type { CalendarConflict, CalendarDataResponse } from '@/modules/calendar/calendarTypes';
+import { Permissions } from '@/api-access/generated/models';
+import type { LeaveCalendarEvent } from '@/modules/leave/api/leaveApi';
+import { useUsersStore } from '@/stores/Users';
 
 beforeEach(() => setActivePinia(createPinia()));
 
+describe('location-independent scheduling headers', () => {
+  const query = { startDate: '2025-03-03', endDate: '2025-03-10', locationId: 1, filters: {} };
+  const home = {
+    id: 'home',
+    homeLocationId: 1,
+    firstName: 'Home',
+    lastName: 'User',
+    idirName: 'home',
+    isEnabled: true,
+    email: '',
+    employeeNumber: '',
+    gender: 'Male' as const,
+  };
+  const borrowed = { ...home, id: 'borrowed', homeLocationId: 2, firstName: 'Borrowed' };
+  const leave: LeaveCalendarEvent = {
+    id: 'scheduling.leave-entry.42',
+    leaveEntryId: 42,
+    leaveSeriesId: 17,
+    userIds: [home.id, borrowed.id],
+    title: 'Vacation',
+    type: 'scheduling.leave',
+    sourceModule: 'leave',
+    eventTypeCode: 'leave',
+    statusTypeCode: 'Active',
+    start: '2025-03-09T19:00:00Z',
+    end: '2025-03-09T20:00:00Z',
+    locationId: 3,
+  };
+
+  it.each(['interactive', 'print'] as const)(
+    'deduplicates group leave and filters lifecycle in %s',
+    (presentationMode) => {
+      useUsersStore().allUsers = [home, borrowed];
+      const active = mapLeaveCalendarOccurrence(leave);
+      const events = [
+        active,
+        { ...active, id: 'draft', statusTypeCode: 'Draft', metadata: { userIds: leave.userIds } },
+        { ...active, id: 'cancelled', statusTypeCode: 'Cancelled', metadata: { userIds: leave.userIds } },
+        { ...active, id: 'cancelled-at', cancelledAt: leave.start, metadata: { userIds: leave.userIds } },
+      ];
+      const borrowedResource: CalendarSchedulingUserResource = {
+        ...mapUserToCalendarSchedulingResource(borrowed, []),
+        sourceModule: 'loanout',
+        loanOutMetaData: [
+          { startAtUtc: '2025-03-09T17:00:00Z', endAtUtc: leave.start },
+          { startAtUtc: leave.end, endAtUtc: '2025-03-09T22:00:00Z' },
+        ],
+      };
+      const response: CalendarDataResponse = {
+        contributions: {
+          'scheduling.events': {
+            moduleId: 'scheduling',
+            contributionId: 'scheduling.events',
+            events: [],
+            resources: [mapUserToCalendarSchedulingResource(home, [])],
+            data: {
+              leaveEvents: events.map((event) => ({ ...event, metadata: { ...event.metadata, userIds: [home.id] } })),
+            },
+          },
+          'scheduling.loanout': {
+            moduleId: 'loanout',
+            contributionId: 'scheduling.loanout',
+            events: [],
+            resources: [borrowedResource],
+            data: { leaveEvents: events },
+          },
+        },
+      };
+      const model = buildCalendarSchedulingViewModel(response, query, 'week', true, {
+        featureFlags: { Leave: { enabled: true }, LoanOut: { enabled: true } },
+        permissions: [Permissions.LeaveView, Permissions.LoanOutView],
+        presentationMode,
+      });
+      for (const employee of [home, borrowed]) {
+        const headers = model.cells.find(
+          (cell) => cell.resourceId === employee.id && cell.date === '2025-03-09',
+        )?.headers;
+        expect(headers?.map((header) => header.id)).toEqual(
+          presentationMode === 'print' ? [active.id] : [active.id, 'draft'],
+        );
+        expect(headers?.[0]?.payload).toMatchObject({ id: active.id, start: leave.start, end: leave.end });
+      }
+    },
+  );
+
+  it('keeps all-day dates and timed boundaries across DST', () => {
+    useUsersStore().allUsers = [home];
+    const allDay = {
+      ...leave,
+      allDay: true,
+      leaveDate: '2025-03-07',
+      timeZoneId: 'Asia/Tokyo',
+      start: '2025-03-06T15:00:00Z',
+      end: '2025-03-09T15:00:00Z',
+    };
+    const overnight = {
+      ...leave,
+      id: 'scheduling.leave-entry.43',
+      leaveEntryId: 43,
+      timeZoneId: 'America/Toronto',
+      start: '2025-03-09T07:00:00Z',
+      end: '2025-03-10T07:00:00Z',
+    };
+    const response: CalendarDataResponse = {
+      contributions: {
+        'scheduling.events': {
+          moduleId: 'scheduling',
+          contributionId: 'scheduling.events',
+          events: [],
+          resources: [mapUserToCalendarSchedulingResource(home, [])],
+          data: { leaveEvents: [allDay, overnight].map(mapLeaveCalendarOccurrence) },
+        },
+      },
+    };
+    const model = buildCalendarSchedulingViewModel(response, query, 'week');
+    const datesFor = (id: string) =>
+      model.cells.filter((cell) => cell.headers?.some((header) => header.id === id)).map((cell) => cell.date);
+    expect(datesFor(allDay.id)).toEqual(['2025-03-07', '2025-03-08', '2025-03-09']);
+    expect(datesFor(overnight.id)).toEqual(['2025-03-08', '2025-03-09']);
+    const nextDay = { ...query, startDate: '2025-03-10', endDate: '2025-03-11' };
+    expect(buildCalendarSchedulingViewModel(response, nextDay, 'day').cells[0]?.headers).toEqual([]);
+  });
+});
+
 describe('all-day leave calendar presentation', () => {
-  const context = { startDate: '2026-06-01', endDate: '2026-06-08', filters: {} };
+  const context = { startDate: '2026-06-01', endDate: '2026-06-08', locationId: 1, filters: {} };
   const userId = '11111111-1111-1111-1111-111111111111';
 
   it('shows leave conflicts on a standalone shift even when leave details are unavailable', () => {
@@ -98,59 +230,65 @@ describe('all-day leave calendar presentation', () => {
     ['Asia/Tokyo', '2026-05-31T15:00:00Z', '2026-06-01'],
     ['America/Vancouver', '2026-06-01T07:00:00Z', '2026-06-01'],
     ['Asia/Tokyo', '2026-05-31T15:00:00Z', undefined],
-  ])('keeps leave on its local date in %s', async (timeZoneId, start, leaveDate) => {
+  ] as const)('keeps leave on its local date in %s', async (timeZoneId, start, leaveDate) => {
     await createTestApp({ loadConfig: false });
-    server.use(
-      http.post('*/api/scheduling/calendar/events', () =>
-        HttpResponse.json({
-          events: [
-            {
-              id: 'scheduling.leave-entry.42',
-              type: 'scheduling.leave',
-              sourceModule: 'leave',
-              eventId: 123,
-              title: 'Leave',
-              leaveTypeName: 'Vacation',
-              leaveTypeId: 1,
-              leaveEntryId: 42,
-              start,
-              end: '2026-06-02T07:00:00Z',
-              timeZoneId,
-              leaveDate,
-              allDay: true,
-              userIds: [userId],
-            },
-          ],
-        }),
-      ),
-    );
-    const data = await calendarSchedulingEventsContribution.load(context);
-    expect(data.events[0]).toMatchObject({ start: '2026-06-01', end: '2026-06-02', allDay: true });
-    const response = {
-      contributions: {
-        'scheduling.events': {
-          ...data,
-          resources: [
-            {
-              id: userId,
-              type: 'user',
-              sourceModule: 'scheduling',
-              label: 'Employee',
-              title: 'Employee',
-            },
-          ],
-        },
-      },
+    const employee = {
+      id: userId,
+      idirName: userId,
+      firstName: 'Employee',
+      lastName: 'One',
+      homeLocationId: 1,
     };
-    const model = buildCalendarSchedulingViewModel(response, context, 'week');
-    const cells = model.cells.filter((cell) => cell.headers?.some((header) => header.id === data.events[0]?.id));
+    const event: LeaveCalendarEvent = {
+      id: 'scheduling.leave-entry.42',
+      type: 'scheduling.leave',
+      sourceModule: 'leave',
+      eventTypeCode: 'leave',
+      statusTypeCode: 'Active',
+      eventId: 123,
+      title: 'Leave',
+      leaveTypeName: 'Vacation',
+      leaveTypeId: 1,
+      leaveEntryId: 42,
+      start,
+      end: timeZoneId === 'Asia/Tokyo' ? '2026-06-01T15:00:00Z' : '2026-06-02T07:00:00Z',
+      timeZoneId,
+      leaveDate,
+      allDay: true,
+      userIds: [userId],
+    };
+    server.use(
+      http.get('*/api/users', () => HttpResponse.json([employee])),
+      http.get('*/api/lookup/PositionTypes', () => HttpResponse.json([{ code: 'Chief Sheriff', displayOrder: 1 }])),
+      http.post('*/api/scheduling/calendar/events', () => HttpResponse.json({ events: [event] })),
+      http.post('*/api/leave/calendar/events', () => HttpResponse.json([event])),
+    );
+    const runtimeContext = { featureFlags: { Leave: { enabled: true } }, permissions: [Permissions.LeaveView] };
+    const matrixContext = { ...context, activeViewId: 'calendar.matrix-schedule' };
+    const matrixData = await calendarSchedulingEventsContribution.load(matrixContext, { runtimeContext });
+    const model = buildCalendarSchedulingViewModel(
+      { contributions: { 'scheduling.events': matrixData } },
+      matrixContext,
+      'week',
+      true,
+      runtimeContext,
+    );
+    const cells = model.cells.filter((cell) => cell.headers?.some((header) => header.id === event.id));
     expect(cells.map((cell) => cell.date)).toEqual(['2026-06-01']);
     expect(cells[0]?.headers?.[0]).toMatchObject({
       text: 'Vacation',
       subtitle: CALENDAR_ALL_DAY_LABEL,
       actionId: calendarSchedulingActionIds.viewLeaveDetails,
+      payload: { id: event.id, start: event.start, end: event.end },
     });
-    const fullCalendar = buildCalendarDefaultViewModel(response, context, { featureFlags: {} }, 'week');
+    const defaultContext = { ...context, activeViewId: 'calendar-default' };
+    const defaultData = await calendarSchedulingEventsContribution.load(defaultContext, { runtimeContext });
+    const fullCalendar = buildCalendarDefaultViewModel(
+      { contributions: { 'scheduling.events': defaultData } },
+      defaultContext,
+      runtimeContext,
+      'week',
+    );
     expect(fullCalendar.events[0]).toMatchObject({ start: '2026-06-01', end: '2026-06-02', allDay: true });
   });
 

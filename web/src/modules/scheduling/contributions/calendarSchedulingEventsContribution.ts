@@ -14,10 +14,7 @@ import type {
   CalendarRuntimeContext,
 } from '@/modules/calendar/calendarTypes';
 import { CalendarContributionId, CalendarModuleId } from '@/modules/calendar/calendarIdentifiers';
-import type {
-  CalendarContributionLoadOptions,
-  CalendarModuleContribution,
-} from '@/modules/calendar/registry/calendarRegistryTypes';
+import type { CalendarModuleContribution } from '@/modules/calendar/registry/calendarRegistryTypes';
 import type { CalendarMatrixMetaItem as CalendarMetaItem } from '@/modules/calendar/components/matrix/calendarMatrixTypes';
 import {
   isLeaveEvent,
@@ -26,11 +23,7 @@ import {
   type CalendarSchedulingEvent,
   type CalendarUser,
 } from '../calendarSchedulingData';
-import {
-  defaultSchedulingTimeZoneId,
-  resolveSchedulingTimeZoneFromFilters,
-  resolveSchedulingTimeZoneId,
-} from '../schedulingTimeZone';
+import { defaultSchedulingTimeZoneId, resolveSchedulingTimeZoneFromFilters } from '../schedulingTimeZone';
 import { canViewAssignments, canViewShifts, canViewLeave, canViewLoanOut } from '../calendarSchedulingPermissions';
 import { isSchedulingPublished } from '../schedulingLifecycle';
 import { resolveSchedulingEventBorderStyle } from '../calendarSchedulingColors';
@@ -39,14 +32,22 @@ import { useLookupStore } from '@/stores/LookupStore';
 import { LookupCodeTypes } from '@/api-access/generated/models';
 import { sortSchedulingUsers } from '../sortSchedulingUsers';
 import { formatUserName } from '@/utils/user';
-import { getLeaveCalendarEvents } from '@/modules/leave/api/leaveApi';
-import { useLocationsStore } from '@/stores/LocationsStore';
+import type { LeaveCalendarEvent } from '@/modules/leave/api/leaveApi';
 import { DateTime } from 'luxon';
 import { addDays, toApiDateString } from '@/utils/date';
 import { getCalendarEventDateKey } from '../calendarSchedulingDate';
+import { isSchedulingMatrixView, loadSchedulingLeaveOccurrences } from '../calendarSchedulingLeave';
+import { useCalendarAlertStore, type CalendarAlert } from '@/modules/calendar/calendarAlertStore';
+
+const schedulingLeaveAlert: CalendarAlert = {
+  id: 'scheduling.events.leave-unavailable',
+  severity: 'error',
+  message: 'Leave for scheduling employees could not be loaded. Refresh to retry.',
+  showInPrint: true,
+};
 
 export interface CalendarSchedulingEventsData {
-  warningEvents: CalendarSchedulingEvent[];
+  leaveEvents: CalendarSchedulingEvent[];
 }
 
 export interface CalendarSchedulingUserResource extends CalendarResourceBase {
@@ -80,6 +81,7 @@ export const calendarSchedulingEventsContribution: CalendarModuleContribution = 
   },
   onDeactivate() {
     actingPositionsByUserIdCache.clear();
+    useCalendarAlertStore().clearAlert(schedulingLeaveAlert.id);
   },
   async load(context, options, runtimeContext) {
     runtimeContext ??= options?.runtimeContext;
@@ -112,7 +114,20 @@ export const calendarSchedulingEventsContribution: CalendarModuleContribution = 
         resolveSchedulingTimeZoneFromFilters(context.filters),
       ),
     );
-    const warningEvents = await loadLeaveWarningEvents(context, resourceUsers, options);
+    options?.signal?.throwIfAborted();
+    let leaveEvents: CalendarSchedulingEvent[] = [];
+    if (isSchedulingMatrixView(context.activeViewId)) {
+      const leave = await loadSchedulingLeaveOccurrences(
+        context,
+        resourceUsers,
+        runtimeContext,
+        schedulingLeaveAlert,
+        options?.signal,
+      );
+      leaveEvents = leave.map(mapLeaveCalendarOccurrence);
+    } else {
+      useCalendarAlertStore().clearAlert(schedulingLeaveAlert.id);
+    }
 
     return {
       moduleId: CalendarModuleId.Scheduling,
@@ -121,49 +136,17 @@ export const calendarSchedulingEventsContribution: CalendarModuleContribution = 
       resources: resourceUsers.map<CalendarSchedulingUserResource>((user) =>
         mapUserToCalendarSchedulingResource(user, resourceData.actingPositionsByUserId.get(user.id) ?? []),
       ),
-      data: { warningEvents } satisfies CalendarSchedulingEventsData,
+      data: { leaveEvents } satisfies CalendarSchedulingEventsData,
     };
   },
 };
 
-async function loadLeaveWarningEvents(
-  context: CalendarQueryContext,
-  users: UserResponse[],
-  options?: CalendarContributionLoadOptions,
-): Promise<CalendarSchedulingEvent[]> {
-  const runtime = options?.runtimeContext;
-  if (
-    context.activeViewId !== 'calendar.matrix-assignment' ||
-    context.locationId == null ||
-    !runtime ||
-    runtime.featureFlags.Leave?.enabled !== true ||
-    !canViewLeave(runtime)
-  )
-    return [];
-
-  const userIds = [...new Set(users.map((user) => user.id))];
-  // An empty list would remove the endpoint's user restriction.
-  if (!userIds.length) return [];
-
-  try {
-    const zone = resolveSchedulingTimeZoneId(
-      useLocationsStore().entitiesMap[context.locationId]?.timezone,
-      resolveSchedulingTimeZoneFromFilters(context.filters),
-    );
-    const startAtUtc = DateTime.fromISO(context.startDate, { zone }).toUTC().toISO();
-    const endAtUtc = DateTime.fromISO(context.endDate, { zone }).toUTC().toISO();
-    if (!startAtUtc || !endAtUtc) throw new Error('Invalid leave calendar date range.');
-    const events = await getLeaveCalendarEvents({ startAtUtc, endAtUtc, userIds }, options?.signal);
-    return events.map((event) => ({
-      ...mapSchedulingCalendarEvent(event),
-      start: event.start,
-      end: event.end ?? undefined,
-    }));
-  } catch (error) {
-    if (options?.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
-    console.warn('Leave warnings could not be loaded.', error);
-    return [];
-  }
+export function mapLeaveCalendarOccurrence(event: LeaveCalendarEvent): CalendarSchedulingEvent {
+  return {
+    ...mapSchedulingCalendarEvent({ ...event, resourceIds: event.userIds }),
+    start: event.start,
+    end: event.end ?? undefined,
+  };
 }
 
 export function mapSchedulingCalendarEvent(

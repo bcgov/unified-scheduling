@@ -63,9 +63,9 @@ const buildInitialFormData = (series?: LeaveSeriesResponse): LeaveFormData => {
     };
   }
 
-  const zone = resolveSchedulingTimeZoneId(
-    series?.timeZoneId ?? (isSeriesEdit.value ? entrySeries?.timeZoneId : null) ?? entry.timeZoneId,
-  );
+  const zone = series
+    ? timeZoneId.value
+    : resolveSchedulingTimeZoneId(isSeriesEdit.value ? entrySeries?.timeZoneId : undefined, timeZoneId.value);
   const startAtUtc = series?.startAtUtc ?? (isSeriesEdit.value ? entrySeries?.startAtUtc : null) ?? entry.startAtUtc;
   const endAtUtc = series?.endAtUtc ?? (isSeriesEdit.value ? entrySeries?.endAtUtc : null) ?? entry.endAtUtc;
   const start = startAtUtc ? parseFormDateTime(startAtUtc, zone) : null;
@@ -95,6 +95,21 @@ const buildInitialFormData = (series?: LeaveSeriesResponse): LeaveFormData => {
     notes: series?.notes ?? entry.notes ?? '',
   };
 };
+
+const locationId = computed<number | null>(() => {
+  if (isEdit.value) return (loadedSeries.value ?? loadedEntry.value ?? props.entry)?.locationId ?? null;
+  if (props.user.homeLocationId != null) return props.user.homeLocationId;
+
+  const selected = locationsStore.selectedLocationId;
+  return selected != null && selected !== '' && Number.isFinite(Number(selected)) ? Number(selected) : null;
+});
+
+const timeZoneId = computed(() =>
+  resolveSchedulingTimeZoneId(
+    (loadedSeries.value ?? loadedEntry.value ?? props.entry)?.timeZoneId,
+    locationId.value != null ? locationsStore.entitiesMap[locationId.value]?.timezone : undefined,
+  ),
+);
 
 const formData = ref<LeaveFormData>(buildInitialFormData());
 onMounted(async () => {
@@ -142,30 +157,12 @@ onMounted(async () => {
   }
 });
 
-const locationId = computed<number | null>(() => {
-  const entry = loadedEntry.value ?? props.entry;
-  if (entry?.locationId != null) {
-    return entry.locationId;
-  }
-  const selected = Number(locationsStore.selectedLocationId);
-  if (locationsStore.selectedLocationId !== '' && Number.isFinite(selected)) {
-    return selected;
-  }
-  return props.user.homeLocationId ?? null;
-});
-
-const timeZoneId = computed(() =>
-  resolveSchedulingTimeZoneId(
-    loadedSeries.value?.timeZoneId ?? loadedEntry.value?.timeZoneId ?? props.entry?.timeZoneId,
-    locationId.value ? locationsStore.entitiesMap[locationId.value]?.timezone : undefined,
-  ),
-);
-
 const handleSave = async () => {
   if (isLoadingEntry.value || isLoadingSeries.value || (isSeriesEdit.value && !loadedSeries.value)) return;
   apiError.value = '';
   const built = buildLeaveRequest(formData.value, {
     locationId: locationId.value,
+    isEditing: isEdit.value,
     timeZoneId: timeZoneId.value,
     leaveSeriesId: isSeriesEdit.value ? null : (loadedEntry.value?.leaveSeriesId ?? props.entry?.leaveSeriesId ?? null),
     employeeOptions: [{ code: props.user.id, description: formatUserOptionLabel(props.user) }],
